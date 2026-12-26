@@ -30,6 +30,13 @@ Traffic is not encrypted, so use it on a network you trust.
 and optional tilt steering (no right stick). **Fighting** has a big D-pad and eight arcade buttons, and **Retro**
 an oversized D-pad and face buttons (no sticks in either).
 
+## Use a real controller through the phone
+Plug a USB-C controller into the phone, or pair a Bluetooth one in Android's settings, then start PadLink as usual.
+In Wi-Fi mode with the Xbox layout, the PC sees an Xbox 360 controller whatever the real one is.
+If buttons are mixed up, use **Set up controller buttons**. Keep PadLink on screen: Android only sends controller
+input to the app in front. In Bluetooth mode only USB-C controllers work, because Android can't receive from a
+Bluetooth controller while it is acting as one.
+
 ## Touchpad as a mouse
 Works over Wi-Fi and Bluetooth. Drag to move, tap to click, two-finger tap to right-click,
 two-finger drag to scroll, tap then drag to hold the left button. On the PlayStation layout,

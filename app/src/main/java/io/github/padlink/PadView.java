@@ -26,7 +26,7 @@ final class PadView extends View {
     private static final int MAX = 20;
     private final PadLayout.Item[] held = new PadLayout.Item[MAX];
     private final float[] px = new float[MAX], py = new float[MAX];
-    private final PadState state = new PadState(), before = new PadState();
+    private final PadState state = new PadState(), before = new PadState(), outside = new PadState();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final Path path = new Path();
@@ -92,6 +92,12 @@ final class PadView extends View {
         releaseAll();
         layout = view == PadLayout.TO_PAD ? padLayout : view == PadLayout.TO_KEYBOARD ? keyLayout : touchLayout;
         invalidate();
+    }
+
+    /** Input from a real controller; it works together with the touch controls. */
+    void setController(PadState s) {
+        outside.set(s);
+        recompute();
     }
 
     /** Steering from -1 (left) to 1 (right), used while the steering stick isn't touched. */
@@ -298,12 +304,16 @@ final class PadView extends View {
         if (chordKey != 0) state.addKey(chordKey);
         state.mouse = tapClick | (dragging ? PadState.LEFT_CLICK : 0);
         state.lx = Math.round(tilt * 32767);
+        state.buttons |= outside.buttons;
+        state.lt = outside.lt; state.rt = outside.rt;
+        if (outside.lx != 0 || outside.ly != 0) { state.lx = outside.lx; state.ly = outside.ly; }
+        state.rx = outside.rx; state.ry = outside.ry;
         if (padPressed) state.buttons |= PadState.EXTRA;
         for (int i = 0; i < MAX; i++) if (held[i] != null) apply(held[i], px[i], py[i]);
         if (fingers != shownFingers) { shownFingers = fingers; invalidate(); }
         if (state.same(before)) return;
         boolean redraw = !state.sameController(before) || !state.sameKeys(before) || state.mouse != before.mouse;
-        if (haptics && (state.buttons & ~before.buttons) != 0)
+        if (haptics && (state.buttons & ~before.buttons & ~outside.buttons) != 0)
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         before.set(state);
         listener.onPad(state);
@@ -321,7 +331,8 @@ final class PadView extends View {
             case PadLayout.PEDAL_R:
                 // Upper part is full power; slide down to ease off.
                 int push = Math.max(12, Math.min(255, Math.round((dy + 0.95f) / 1.25f * 255)));
-                if (item.kind == PadLayout.PEDAL_L) state.lt = push; else state.rt = push;
+                if (item.kind == PadLayout.PEDAL_L) state.lt = Math.max(state.lt, push);
+                else state.rt = Math.max(state.rt, push);
                 if (push > 60) state.buttons |= item.mask;
                 break;
             case PadLayout.KEY:

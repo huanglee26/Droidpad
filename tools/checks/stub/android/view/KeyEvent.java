@@ -1,0 +1,1 @@
+package android.view; public class KeyEvent { public static final int ACTION_DOWN=0,ACTION_UP=1,KEYCODE_VOLUME_UP=24,KEYCODE_VOLUME_DOWN=25; public int a,c; public InputDevice d; public InputDevice getDevice(){return d;} public int getKeyCode(){return c;} public int getAction(){return a;} public int getRepeatCount(){return 0;} }

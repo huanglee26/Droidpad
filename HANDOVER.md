@@ -8,6 +8,7 @@ For the next AI or developer working on PadLink. Last updated 26 December 2026.
 - A button that shows a full Windows-style keyboard.
 - Layouts tuned for different types of games.
 - Auto-update, and these notes.
+- A generic or USB-C controller plugged into the phone, passed on so Xbox-only PC games accept it.
 
 The repo is called Droidpad; the app is still called PadLink. The owner works from a phone, so installable builds
 matter more than source code.
@@ -21,6 +22,7 @@ matter more than source code.
 | Virtual controller, mouse and key injection | Never run on Windows |
 | Bluetooth | **Owner reported it doesn't work in an early build.** Build 3 has a likely fix, not confirmed |
 | Auto-update | Never run on a phone |
+| Real controller through the phone | Mapping and setup pass simulated checks; never tried with a real controller |
 
 ### The Bluetooth report
 The report was only "Bluetooth controller doesnt work": no phone model, target device or error. Build 3 changed:
@@ -36,6 +38,8 @@ On Windows, `joy.cpl` shows whether the gamepad arrives.
 - **No direct link to consoles.** Switch firmware 12 and later needs a rooted phone (see the JoyCon Droid docs).
   Xbox and PlayStation are believed to need licensed hardware; this wasn't tested.
 - **Bluetooth is a generic gamepad.** Games that only accept Xbox controllers need Steam Input, or Wi-Fi mode.
+- **Bluetooth in and out at once doesn't work.** Android stops receiving from Bluetooth controllers while acting as one.
+- **Some anti-cheat systems may reject virtual controllers.** Don't try to work around that.
 - **Some phones have no Bluetooth gamepad support at all.** That is up to the maker.
 
 ## Code map
@@ -48,6 +52,8 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java, no libraries.
 | `PadView` | Drawing, touches, touchpad gestures, sticky modifier keys |
 | `PadLayout` | Position of every control, by style and game type. No Android classes |
 | `PadState` | One snapshot of buttons, sticks, mouse totals and keys |
+| `ControllerInput` | Reads a controller connected to the phone |
+| `ControllerMap`, `Learner` | Button mapping, and the logic behind `ControllerSetupActivity`. No Android classes |
 | `Link` | Base for connections; also keeps the log |
 | `BluetoothLink`, `HidReport` | Bluetooth HID: report 1 gamepad, 2 mouse, 3 keyboard |
 | `WifiLink`, `Proto` | UDP to the PC, port 47820 |

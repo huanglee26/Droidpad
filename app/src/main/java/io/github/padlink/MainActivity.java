@@ -19,6 +19,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.View;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -54,7 +55,7 @@ public class MainActivity extends Activity {
     private boolean askedByHand;
     private EditText host, pin;
     private LinearLayout wifiBox;
-    private TextView help, message, find;
+    private TextView help, message, find, controllers;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -108,6 +109,13 @@ public class MainActivity extends Activity {
         wifiBox.addView(pin, below(10));
         page.addView(wifiBox);
 
+        page.addView(heading("Controller connected to this phone"));
+        controllers = label("", 14, SOFT, false);
+        page.addView(controllers);
+        TextView setup = button("Set up controller buttons", CARD, INK);
+        setup.setOnClickListener(v -> startActivity(new Intent(this, ControllerSetupActivity.class)));
+        page.addView(setup, below(10));
+
         page.addView(heading("Options"));
         page.addView(option("Vibration", "haptics", true));
         page.addView(option("Analog triggers (slide down to press harder)", "analog", false));
@@ -152,8 +160,29 @@ public class MainActivity extends Activity {
         help.setText(link == 0
                 ? "For Windows PCs. Run padlink_server.py on the PC first, on the same network."
                 : "For PCs, Android phones and Android TV. If the two were paired before, unpair on both first, then choose Pair a new device.");
+        showControllers();
         message.setText("");
         prefs.edit().putInt("layout", layout).putInt("link", link).putInt("game", game).apply();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        showControllers();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (focus) showControllers();
+    }
+
+    private void showControllers() {
+        StringBuilder names = new StringBuilder();
+        for (InputDevice d : ControllerInput.connected()) names.append(names.length() == 0 ? "Found: " : ", ").append(d.getName());
+        controllers.setText((names.length() == 0
+                ? "None found. Plug in a USB-C controller, or pair one in Android's Bluetooth settings."
+                : names + ". Its buttons work as soon as you start.")
+                + (link == 0 ? " For games that only accept Xbox controllers, choose the Xbox layout."
+                : " In Bluetooth mode only a USB-C controller works. Use Wi-Fi mode for a Bluetooth one."));
     }
 
     @Override protected void onDestroy() {

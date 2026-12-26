@@ -1,0 +1,1 @@
+package android.hardware.input; public class InputManager { public interface InputDeviceListener { void onInputDeviceAdded(int i); void onInputDeviceRemoved(int i); void onInputDeviceChanged(int i); } public void registerInputDeviceListener(InputDeviceListener l,android.os.Handler h){} public void unregisterInputDeviceListener(InputDeviceListener l){} }

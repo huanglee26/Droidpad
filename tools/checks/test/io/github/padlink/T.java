@@ -33,6 +33,29 @@ public class T {
   z=g.wheel;q=g.pan;fing(v,x,y,2,8*u,true);for(int k=1;k<=8;k++)v.onTouchEvent(ev(2,0,at(x-k*u,y,2,8*u)));ok(g.pan-q>=120&&g.wheel==z&&g.mods==0,w+" pan "+(g.pan-q));fing(v,x,y,2,8*u,false);v.runQ();adv(5000);
  }
  static String S(Link l){String[] o={""};l.setListener(new Link.Listener(){public void onStatus(Link.Status s,String t){o[0]=s+" "+t;}public void onRumble(int s){}});l.setListener(null);return o[0];}
+ static android.view.InputDevice dev(float... am){var d=new android.view.InputDevice();for(int i=0;i<am.length;i+=2)d.mins.put((int)am[i],am[i+1]);return d;}
+ static float[] ax(float... kv){float[] a=new float[48];for(int i=0;i<kv.length;i+=2)a[(int)kv[i]]=kv[i+1];return a;}
+ static boolean[] hs(int... k){boolean[] a=new boolean[48];for(int i:k)a[i]=true;return a;}
+ static PadState rd(ControllerMap m,float[] a,boolean[] h,float[] lo,Integer... k){PadState p=new PadState();m.read(new HashSet<>(List.of(k)),a,h,lo,p);return p;}
+ static void pads(){ float[] z=new float[48]; var std=hs(0,1,11,14,15,16,17,18); var m=new ControllerMap();
+  int[] code={96,97,99,100,102,103,106,107,108,109,110}, want={1,2,4,8,PadState.L1,PadState.R1,PadState.L3,PadState.R3,PadState.START,PadState.SELECT,PadState.HOME};
+  for(int i=0;i<code.length;i++) ok(rd(m,ax(),std,z,code[i]).buttons==want[i],"key "+code[i]);
+  var p=rd(m,ax(0,1,1,-1,11,-.5f,14,.5f,17,1,18,.5f,15,-1),std,z); ok(p.lx==32767&&p.ly==32767&&p.rx<-16000&&p.ry<-16000&&p.lt==255&&p.rt==128&&(p.buttons&PadState.LEFT)!=0,"standard axes");
+  p=rd(m,ax(17,.1f),std,z,104); ok(p.lt==26&&p.buttons==0,"analog beats key "+p.lt); ok(rd(m,ax(),hs(0,1,11,14),z,105).rt==255,"digital trigger");
+  float[] lo=new float[48];lo[11]=lo[14]=-1; p=rd(m,ax(11,-1,14,1,12,.8f),hs(0,1,11,12,13,14),lo); ok(p.lt==0&&p.rt==255&&p.rx>26000,"old style triggers");
+  // learn an oddly wired controller, then play it back
+  var l=new Learner(); l.motion(ax(5,-1,6,-1)); int[] odd={190,189,191,188,192,193}; for(int c:odd){l.key(c,true);l.key(c,false);} ok(l.step==6,"learn keys "+l.step);
+  l.key(odd[0],true);l.key(odd[0],false);ok(l.step==6,"no double use");
+  for(int t=5;t<=6;t++){ l.key(189+t,true); l.motion(ax(5,t==5?.2f:-1,6,t==6?.2f:-1)); l.motion(ax(5,t==5?1:-1,6,t==6?1:-1)); l.key(189+t,false); ok(l.step==t+1,"waits"); l.motion(ax(5,-1,6,-1)); ok(l.step==t+2,"trigger learned "+l.step); }
+  for(int c:new int[]{196,197}){l.key(c,true);l.key(c,false);} l.skip(); for(int c:new int[]{198,199}){l.key(c,true);l.key(c,false);}
+  l.motion(ax(5,-1,6,-1,20,1));l.motion(ax(5,-1,6,-1)); l.motion(ax(5,-1,6,-1,19,-1));l.motion(ax(5,-1,6,-1)); ok(l.done(),"done "+l.step);
+  var q=ControllerMap.parse(l.map.format()); ok(q.format().equals(l.map.format())&&q.custom,"saved "+q.format());
+  p=rd(q,ax(5,1,6,-1,20,.9f,19,-.9f),hs(),z,190); ok(p.buttons==(PadState.SOUTH|PadState.L2)&&p.lt==255&&p.rt==0&&p.rx>29000&&p.ry<-29000,"played back "+p.buttons+" "+p.lt+" "+p.ry);
+  ok(!ControllerMap.parse("junk;;=").custom&&!ControllerMap.parse("99=k1").custom&&!ControllerMap.parse("1=a99:0:1").custom,"damaged setup ignored");
+  // together with touch
+  PadState[] g={new PadState()};var v=new PadView(null,0,0,false,false,true,true,x->g[0].set(x));v.onSizeChanged(2400,1080,0,0);var L=new PadLayout(0,0,2400,1080,true);
+  PadState o=new PadState();o.buttons=PadState.NORTH;o.lx=9000;o.rt=77;v.setController(o);ok(g[0].buttons==8&&g[0].lx==9000&&g[0].rt==77,"outside in");
+  var a=L.items.stream().filter(i->i.mask==PadState.SOUTH&&i.kind==1).findFirst().get();d(v,a);ok(g[0].buttons==9,"touch and pad");u(v,a);v.setController(new PadState());ok(g[0].sameController(new PadState()),"let go"); }
  static void bt(){ var H=android.os.Handler.class; android.os.Handler.q.clear();
   var ad=new android.bluetooth.BluetoothAdapter();var hid=new android.bluetooth.BluetoothHidDevice();var pc=new android.bluetooth.BluetoothDevice(); var ctx=new android.content.Context();
   var l=new BluetoothLink(ctx,ad,null,true); Link.replace(l); ok(android.content.Context.svc==1,"service"); hid.refuse=2; ad.l.onServiceConnected(19,hid); l.resume(); 
@@ -84,7 +107,7 @@ public class T {
        v.onTouchEvent(ev(0,0,k.x+k.hw*.6f,k.y-k.hw*.6f));v.onTouchEvent(ev(5,1,k.x+k.hw*.6f,k.y-k.hw*.6f,f.x,f.y));}
      v.onDraw(new android.graphics.Canvas(g)); javax.imageio.ImageIO.write(im,"png",new java.io.File(System.getProperty("shots")+"/"+n[st]+"_"+gm+"_"+s[0]+".png")); }
   }
-  bt();
+  bt(); pads();
   ok(Tilt.steer(0,9.8f,0)==0,"level");ok(Tilt.steer(-9.8f*.7071f,9.8f*.7071f,0)==1,"tilt right");float ha=Tilt.steer(9.8f*.342f,9.8f*.94f,0);ok(ha<-.4&&ha>-.55,"tilt left "+ha);
   {PadState[] g={new PadState()};PadView v=new PadView(null,0,2,false,false,true,true,x->g[0].set(x));v.onSizeChanged(2400,1080,0,0);v.setTilt(.5f);ok(g[0].lx==16384,"tilt lx");PadLayout L=new PadLayout(0,2,2400,1080,true);var k=L.items.stream().filter(z->z.kind==2).findFirst().get();v.onTouchEvent(ev(0,0,k.x-k.hw,k.y));ok(g[0].lx<-32000,"stick beats tilt");v.onTouchEvent(ev(1,0,0,0));v.releaseAll();v.setTilt(0);ok(g[0].lx==0,"tilt off");
    var gs=L.items.stream().filter(z->z.kind==12).findFirst().get();v.setTilt(.4f);v.onTouchEvent(ev(0,0,gs.x,gs.y+gs.hh*.2f));v.setStatus(Link.Status.CONNECTED,"Wi-Fi  4 ms");shot(v,new int[]{2400,1080},"race");}

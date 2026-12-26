@@ -6,22 +6,29 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.hardware.input.InputManager;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Toast;
 
 /** Full-screen controller. */
-public class PadActivity extends Activity implements Link.Listener, SensorEventListener {
+public class PadActivity extends Activity implements Link.Listener, SensorEventListener,
+        InputManager.InputDeviceListener {
     private PadView pad;
     private Link link;   // the one this screen was opened for
     private Vibrator vibrator;
     private boolean rumble;
     private long lastBack;
+    private ControllerInput controller;
+    private InputManager inputs;
     private SensorManager sensors;
     private boolean tiltSteering;
     private float steer;
@@ -40,6 +47,8 @@ public class PadActivity extends Activity implements Link.Listener, SensorEventL
                 prefs.getBoolean("analog", false), rumble, prefs.getBoolean("mouse", true),
                 prefs.getBoolean("gestures", true),
                 s -> { if (Link.current != null) Link.current.update(s); });
+        controller = new ControllerInput(this, s -> pad.setController(s));
+        inputs = (InputManager) getSystemService(INPUT_SERVICE);
         setContentView(pad);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
@@ -49,10 +58,37 @@ public class PadActivity extends Activity implements Link.Listener, SensorEventL
         if (Link.current == null || pad == null) { finish(); return; }
         Link.current.setListener(this);
         Link.current.resume();
+        inputs.registerInputDeviceListener(this, null);
+        for (InputDevice d : ControllerInput.connected()) announce(d);
         if (tiltSteering && sensors != null) {
             Sensor s = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
             if (s != null) sensors.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME);
         }
+    }
+
+    private void announce(InputDevice d) {
+        Toast.makeText(this, "Using " + d.getName(), Toast.LENGTH_SHORT).show();
+    }
+
+    @Override public void onInputDeviceAdded(int id) {
+        InputDevice d = InputDevice.getDevice(id);
+        if (ControllerInput.isController(d)) announce(d);
+    }
+
+    @Override public void onInputDeviceRemoved(int id) {
+        if (!controller.uses(id)) return;
+        controller.reset();
+        Toast.makeText(this, "Controller disconnected", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override public void onInputDeviceChanged(int id) { if (controller.uses(id)) controller.reset(); }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        return controller != null && controller.key(e) || super.dispatchKeyEvent(e);
+    }
+
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        return controller != null && controller.motion(e) || super.dispatchGenericMotionEvent(e);
     }
 
     /** Holds the phone like a steering wheel: 40 degrees either way is full lock. */
@@ -69,6 +105,8 @@ public class PadActivity extends Activity implements Link.Listener, SensorEventL
         super.onPause();
         if (sensors != null) sensors.unregisterListener(this);
         steer = 0;
+        if (inputs != null) inputs.unregisterInputDeviceListener(this);
+        if (controller != null) controller.reset();
         if (pad != null) pad.setTilt(0);
         if (pad != null) pad.releaseAll();
         if (vibrator != null) vibrator.cancel();
@@ -87,6 +125,7 @@ public class PadActivity extends Activity implements Link.Listener, SensorEventL
 
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
+        if (!focus && controller != null) controller.reset();
         if (focus) getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -106,7 +145,9 @@ public class PadActivity extends Activity implements Link.Listener, SensorEventL
 
     @Override public void onRumble(int strength) {
         if (!rumble || vibrator == null) return;
-        if (strength <= 0) vibrator.cancel();
-        else vibrator.vibrate(VibrationEffect.createOneShot(1500, Math.min(255, Math.max(1, strength))));
+        InputDevice real = controller == null ? null : controller.device();
+        Vibrator v = real != null && real.getVibrator().hasVibrator() ? real.getVibrator() : vibrator;
+        if (strength <= 0) v.cancel();
+        else v.vibrate(VibrationEffect.createOneShot(1500, Math.min(255, Math.max(1, strength))));
     }
 }
