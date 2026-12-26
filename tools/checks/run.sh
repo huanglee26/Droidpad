@@ -15,4 +15,6 @@ trap 'kill $server 2>/dev/null || true' EXIT
 sleep 1
 java -Djava.awt.headless=true -Dshots="$out/shots" -cp "$out/classes" io.github.padlink.T 654321
 grep -q "Mouse move 40,-25" "$out/server.log" && grep -q "Key 04 scan 1E down" "$out/server.log"
+grep -q "Connected: Fake Bluetooth as Xbox 360" "$out/server.log" && grep -q "Xbox NORTH  LT0 RT99 L(1234,0)" "$out/server.log"
+grep -q "Disconnected: Fake Bluetooth" "$out/server.log"
 echo "All checks passed"

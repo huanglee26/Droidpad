@@ -1,18 +1,26 @@
 """PadLink PC helper: turns phone input into a virtual Xbox 360 or DualShock 4 controller.
 
-Windows setup:  pip install vgamepad      (accept the ViGEmBus driver installer)
-Run:            python padlink_server.py
+Easiest: run PadLink-PC.exe from the releases page; it contains everything.
+From source:    pip install vgamepad      (accept the ViGEmBus driver installer)
+                python padlink_server.py
+Phones connect over Wi-Fi with the PIN, or by themselves over Bluetooth once paired and in Bluetooth mode.
 Options:        --xbox   always act as an Xbox controller, even with the PlayStation layout
                 --pad-only   ignore the phone's touchpad and keyboard
                 --test   print input instead of creating a controller (works on any system)
 """
 import argparse
 import ctypes
+import os
+import pathlib
 import queue
 import secrets
 import socket
 import struct
+import subprocess
+import sys
+import threading
 import time
+import uuid
 
 PORT, HEAD = 47820, b"PL\x04"
 INPUT, FIND, FOUND, RUMBLE, ACK, BYE = 1, 2, 3, 4, 5, 6
@@ -196,9 +204,15 @@ class Server:
             self.sock.ioctl(socket.SIO_UDP_CONNRESET, False)
         self.sock.bind((bind, port))
         self.sock.settimeout(0.02)
+        self.lock = threading.RLock()
+        self.streams = {}  # Bluetooth phones; pairing takes the place of the PIN
 
     def send(self, addr, kind, body=b""):
+        stream = self.streams.get(addr)
         try:
+            if stream:
+                stream.sendall(bytes([4 + len(body)]) + HEAD + bytes([kind]) + body)
+                return
             self.sock.sendto(HEAD + bytes([kind]) + body, addr)
         except OSError:
             pass
@@ -213,12 +227,39 @@ class Server:
     def step(self):
         try:
             data, addr = self.sock.recvfrom(256)
+            self.receive(data, addr)
+        except (socket.timeout, ConnectionResetError):
+            pass
+        with self.lock:
+            self.housekeeping()
+
+    def receive(self, data, addr):
+        with self.lock:
             if len(data) >= 4 and data[:3] == HEAD:
                 self.handle(data[3], data[4:], addr)
             elif len(data) >= 4 and data[:2] == HEAD[:2]:
                 self.send(addr, ACK)  # another version: the phone shows what to do
-        except (socket.timeout, ConnectionResetError):
+
+    def serve_stream(self, stream, name):
+        """One Bluetooth phone: a length byte, then the same packet as over Wi-Fi. Returns when it leaves."""
+        addr = (name, id(stream))
+        self.streams[addr] = stream
+        try:
+            with stream.makefile("rb") as source:
+                while True:
+                    size = source.read(1)
+                    data = source.read(size[0]) if size else b""
+                    if not size or len(data) < size[0]:
+                        return
+                    self.receive(data, addr)
+        except OSError:
             pass
+        finally:
+            with self.lock:
+                self.drop(addr)
+                self.streams.pop(addr, None)
+
+    def housekeeping(self):
         while not self.rumbles.empty():
             addr, large, small = self.rumbles.get()
             if addr in self.sessions:
@@ -294,8 +335,9 @@ class Server:
         elif kind == INPUT and len(body) == BODY.size:
             pin, seq, b, lt, rt, lx, ly, rx, ry, ps, mx, my, wheel, pan, held, mods, codes = BODY.unpack(body)
             s = self.sessions.get(addr)
-            if s is None or pin != self.pin:
-                if not self.check_pin(pin, addr[0]):
+            trusted = addr in self.streams
+            if s is None or pin != self.pin and not trusted:
+                if not trusted and not self.check_pin(pin, addr[0]):
                     # A phone repeats its packets, so count one try per connection.
                     count, _ = self.bad.get(addr[0], (0, 0))
                     if getattr(self, "last_bad", None) != (addr, pin):
@@ -310,7 +352,7 @@ class Server:
                 try:
                     pad = self.make_pad(ps, lambda l, r: self.rumbles.put((addr, l, r)))
                 except Exception as e:
-                    print(f"Could not create a controller: {e}\nInstall it with: pip install vgamepad", flush=True)
+                    print(f"Could not create a controller: {e}", flush=True)
                     self.send(addr, ACK, struct.pack("<IB", seq, NO_DRIVER))
                     return
                 s = self.sessions[addr] = Session(pad, ps)
@@ -322,6 +364,115 @@ class Server:
                 self.type(s, mods, codes)
                 self.pointer(s, (mx, my, wheel, pan), held)
             self.send(addr, ACK, struct.pack("<IB", seq, OK))
+
+
+# ---- Bluetooth on Windows ----
+
+SERVICE = uuid.UUID("7d0c5f2e-3b1a-4c57-9a64-50414c4e4b01")  # same as Bridge.java
+AF_BTH, RFCOMM = 32, 3
+
+
+class _SystemTime(ctypes.Structure):
+    _fields_ = [(n, ctypes.c_uint16) for n in ("y", "m", "dow", "d", "h", "min", "s", "ms")]
+
+
+class _DeviceInfo(ctypes.Structure):  # BLUETOOTH_DEVICE_INFO
+    _fields_ = [("size", ctypes.c_uint32), ("address", ctypes.c_uint64), ("cls", ctypes.c_uint32),
+                ("connected", ctypes.c_int32), ("remembered", ctypes.c_int32), ("paired", ctypes.c_int32),
+                ("seen", _SystemTime), ("used", _SystemTime), ("name", ctypes.c_wchar * 248)]
+
+
+class _Search(ctypes.Structure):  # BLUETOOTH_DEVICE_SEARCH_PARAMS
+    _fields_ = [("size", ctypes.c_uint32), ("paired", ctypes.c_int32), ("remembered", ctypes.c_int32),
+                ("unknown", ctypes.c_int32), ("connected", ctypes.c_int32), ("inquiry", ctypes.c_int32),
+                ("timeout", ctypes.c_uint8), ("radio", ctypes.c_void_p)]
+
+
+class _Address(ctypes.Structure):  # SOCKADDR_BTH
+    _pack_ = 1
+    _fields_ = [("family", ctypes.c_uint16), ("address", ctypes.c_uint64), ("service", ctypes.c_uint8 * 16),
+                ("port", ctypes.c_uint32)]
+
+
+def connected_devices():
+    """(address, name) of paired Bluetooth devices that are connected right now."""
+    api = ctypes.WinDLL("bthprops.cpl")
+    api.BluetoothFindFirstDevice.restype = ctypes.c_void_p
+    api.BluetoothFindFirstDevice.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    api.BluetoothFindNextDevice.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    api.BluetoothFindDeviceClose.argtypes = [ctypes.c_void_p]
+    query = _Search(ctypes.sizeof(_Search), 1, 0, 0, 1, 0, 0, None)
+    info = _DeviceInfo(size=ctypes.sizeof(_DeviceInfo))
+    found, handle = [], api.BluetoothFindFirstDevice(ctypes.byref(query), ctypes.byref(info))
+    while handle:
+        if info.connected and info.paired:
+            found.append((info.address, info.name))
+        info = _DeviceInfo(size=ctypes.sizeof(_DeviceInfo))
+        if not api.BluetoothFindNextDevice(handle, ctypes.byref(info)):
+            api.BluetoothFindDeviceClose(handle)
+            break
+    return found
+
+
+def open_bluetooth(address):
+    """Connects to PadLink on a phone. Windows finds the right channel from the service id."""
+    s = socket.socket(AF_BTH, socket.SOCK_STREAM, RFCOMM)
+    to = _Address(AF_BTH, address, (ctypes.c_uint8 * 16)(*SERVICE.bytes_le), 0)
+    api = ctypes.WinDLL("ws2_32", use_last_error=True)
+    api.connect.argtypes = [ctypes.c_size_t, ctypes.c_void_p, ctypes.c_int]
+    if api.connect(s.fileno(), ctypes.byref(to), ctypes.sizeof(to)) != 0:
+        s.close()
+        raise OSError(f"Windows error {api.WSAGetLastError()}")
+    return s
+
+
+def bluetooth_loop(server):
+    """Keeps looking for a connected phone that is running PadLink."""
+    while True:
+        try:
+            for address, name in connected_devices():
+                try:
+                    stream = open_bluetooth(address)
+                except OSError:
+                    continue  # not a phone, or PadLink isn't in Bluetooth mode
+                print(f"Bluetooth: {name}", flush=True)
+                server.serve_stream(stream, name)
+        except Exception as e:
+            print(f"Bluetooth isn't available ({e}). Wi-Fi still works.", flush=True)
+            return
+        time.sleep(2)
+
+
+# ---- controller driver ----
+
+def driver_works():
+    """vgamepad connects to the driver when it is imported."""
+    try:
+        import vgamepad
+        return bool(vgamepad)
+    except Exception:
+        for name in [n for n in sys.modules if n.split(".")[0] == "vgamepad"]:
+            del sys.modules[name]
+        return False
+
+
+def ensure_driver():
+    """Offers to install the bundled ViGEmBus driver, which is what creates the Xbox controller."""
+    if driver_works():
+        return True
+    setup = pathlib.Path(getattr(sys, "_MEIPASS", ".")) / "ViGEmBusSetup_x64.msi"
+    if not setup.exists():
+        print("The controller driver is missing. Install it with: pip install vgamepad", flush=True)
+        return False
+    ask = ctypes.windll.user32.MessageBoxW
+    if ask(None, "PadLink needs the free ViGEmBus driver to create an Xbox controller.\n\nInstall it now?",
+           "PadLink", 0x04 | 0x20 | 0x40000) != 6:
+        return False
+    subprocess.call(["msiexec", "/i", str(setup)])
+    if driver_works():
+        return True
+    ask(None, "The driver isn't ready yet. Restart this PC, then open PadLink-PC again.", "PadLink", 0x30 | 0x40000)
+    return False
 
 
 def my_address():
@@ -341,6 +492,8 @@ def main():
     p.add_argument("--pad-only", action="store_true", help="ignore the phone's touchpad and keyboard")
     p.add_argument("--test", action="store_true", help="print input instead of creating a controller")
     args = p.parse_args()
+    if os.name == "nt" and not args.test and not ensure_driver():
+        print("Without the driver, games can't see a controller.", flush=True)
     pin = 100000 + secrets.randbelow(900000)
     if args.pad_only:
         mouse, keys = None, None
@@ -350,7 +503,11 @@ def main():
         windows = hasattr(ctypes, "WinDLL")
         mouse, keys = (WindowsMouse(), WindowsKeys()) if windows else (None, None)
     server = Server(pin, TestPad if args.test else RealPad, args.xbox, mouse, keys)
-    print(f"PadLink is ready.\n  PC address: {my_address()}\n  PIN:        {pin}\nPress Ctrl+C to stop.", flush=True)
+    if os.name == "nt":
+        threading.Thread(target=bluetooth_loop, args=(server,), daemon=True).start()
+    print("PadLink is ready. Keep this window open while you play.\n\n"
+          "  Bluetooth: pair the phone, then start PadLink in Bluetooth mode. It connects by itself.\n"
+          f"  Wi-Fi:     PC address {my_address()}   PIN {pin}\n", flush=True)
     try:
         while True:
             server.step()

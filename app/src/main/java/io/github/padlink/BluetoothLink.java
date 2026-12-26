@@ -29,11 +29,17 @@ final class BluetoothLink extends Link {
     private volatile boolean stopped;
     private int triesLeft;
     private final boolean mouse;
+    private final Bridge bridge;
+    private boolean bridged;   // the PC app is receiving the controller, so the plain gamepad rests
     private final PadState state = new PadState(), mouseSent = new PadState(), padSent = new PadState();
     private final Runnable push = this::push;
 
-    BluetoothLink(Context c, BluetoothAdapter adapter, BluetoothDevice target, boolean mouse) {
+    BluetoothLink(Context c, BluetoothAdapter adapter, BluetoothDevice target, boolean mouse, boolean playStation) {
         this.mouse = mouse;
+        bridge = new Bridge(adapter, playStation, new Bridge.Listener() {
+            @Override public void onBridge(boolean on) { handler.post(() -> { bridged = on; showConnected(); sendFirst(); }); }
+            @Override public void onRumble(int strength) { rumble(strength); }
+        });
         context = c.getApplicationContext(); this.adapter = adapter; this.target = target;
     }
 
@@ -45,6 +51,7 @@ final class BluetoothLink extends Link {
         try { context.startForegroundService(new Intent(context, PadService.class)); }
         catch (RuntimeException e) { log("Background service refused: " + e); }
         context.registerReceiver(bonding, new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED), null, handler);
+        bridge.start();
         boolean ok = adapter.getProfileProxy(context, new BluetoothProfile.ServiceListener() {
             @Override public void onServiceConnected(int profile, BluetoothProfile proxy) {
                 handler.post(() -> {
@@ -146,7 +153,7 @@ final class BluetoothLink extends Link {
                 connecting = null;
                 mouseSent.set(copy());
                 mouseSent.mouse = 0;
-                report(Status.CONNECTED, "Bluetooth  " + label(device));
+                showConnected();
                 sendFirst();
             } else if (s == BluetoothProfile.STATE_DISCONNECTED) {
                 if (device.equals(host)) {
@@ -173,7 +180,14 @@ final class BluetoothLink extends Link {
 
     @Override void update(PadState s) {
         synchronized (state) { state.set(s); }
+        bridge.update(s);
         if (handler != null) { handler.removeCallbacks(push); handler.post(push); }
+    }
+
+    private void showConnected() {
+        if (stopped) return;
+        if (bridged) report(Status.CONNECTED, host == null ? "Xbox controller on PC" : "Xbox on " + label(host));
+        else if (host != null) report(Status.CONNECTED, "Bluetooth  " + label(host));
     }
 
     private void sendFirst() {
@@ -186,6 +200,10 @@ final class BluetoothLink extends Link {
         if (hid == null || host == null) return;
         // The radio queue can be full; retry so a button release is never lost.
         PadState now = copy();
+        if (bridged) {
+            // Games would otherwise see every press twice, from two controllers.
+            now.buttons = now.lt = now.rt = now.lx = now.ly = now.rx = now.ry = 0;
+        }
         boolean ok = now.sameController(padSent) || hid.sendReport(host, HidReport.ID, HidReport.pack(now));
         if (ok && mouse && !now.sameKeys(padSent)) ok = hid.sendReport(host, HidReport.KEYS_ID, HidReport.keys(now));
         if (ok) padSent.set(now);
@@ -221,6 +239,7 @@ final class BluetoothLink extends Link {
         if (handler == null) return;
         handler.post(() -> {
             stopped = true;
+            bridge.stop();
             try { context.unregisterReceiver(bonding); } catch (IllegalArgumentException alreadyGone) { }
             if (hid != null) release();
         });

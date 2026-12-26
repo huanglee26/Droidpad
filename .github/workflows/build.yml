@@ -1,7 +1,7 @@
-name: Build APK
+name: Build
 on:
   push:
-    branches: [main, master]
+    branches: ["**"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -17,8 +17,49 @@ jobs:
         with: { gradle-version: "8.10.2" }
       - run: gradle assembleDebug --no-daemon
       - run: cp app/build/outputs/apk/debug/app-debug.apk PadLink.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: PadLink.apk }
+
+  pc:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      # Unpacked by hand: installing vgamepad opens the driver's setup window, which nobody can click here.
+      - name: Get vgamepad and its driver
+        run: |
+          curl -sSfL "$(curl -sSf https://pypi.org/pypi/vgamepad/0.1.0/json | python -c "import json,sys;print([u['url'] for u in json.load(sys.stdin)['urls'] if u['packagetype']=='sdist'][0])")" -o vgamepad.tar.gz
+          mkdir pc && tar xzf vgamepad.tar.gz -C pc --strip-components=1
+          find pc -iname "*.msi" -o -iname "*.dll" -o -iname "LICENSE*"
+          cp "$(find pc -iname 'ViGEmBusSetup_x64.msi' | head -1)" pc/ViGEmBusSetup_x64.msi
+      - run: pip install pyinstaller==6.*
+      - name: Build PadLink-PC.exe
+        run: >
+          pyinstaller --noconfirm --onefile --console --name PadLink-PC --paths pc --collect-all vgamepad
+          --add-data "$(cygpath -w pc/ViGEmBusSetup_x64.msi);." server/padlink_server.py
+      - name: Install the driver on this test machine
+        shell: pwsh
+        run: |
+          $p = Start-Process msiexec -ArgumentList '/i', (Resolve-Path pc/ViGEmBusSetup_x64.msi), '/quiet', '/norestart', '/l*', 'driver.log' -Wait -PassThru
+          "msiexec: $($p.ExitCode)"
+          Get-PnpDevice -FriendlyName '*ViGEm*', '*Virtual Gamepad*' -ErrorAction SilentlyContinue | Format-Table -Auto
+      - run: python tools/checks/windows_test.py dist/PadLink-PC.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: pc, path: dist/PadLink-PC.exe }
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: [build, pc]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
       - name: Publish release
         env: { GH_TOKEN: "${{ github.token }}" }
         run: >
-          gh release create "build-${{ github.run_number }}" PadLink.apk server/padlink_server.py
-          --title "PadLink test build ${{ github.run_number }}" --notes "PadLink.apk goes on the phone, padlink_server.py on a Windows PC for Wi-Fi mode. Use both from the same build." --target "$GITHUB_SHA"
+          gh release create "build-${{ github.run_number }}" PadLink.apk PadLink-PC.exe server/padlink_server.py
+          --title "PadLink test build ${{ github.run_number }}" --target "$GITHUB_SHA"
+          --notes "PadLink.apk goes on the phone. PadLink-PC.exe goes on a Windows PC, so games see an Xbox controller over Bluetooth or Wi-Fi. Use both from the same build."

@@ -1,0 +1,1 @@
+package android.bluetooth; public class BluetoothServerSocket implements java.io.Closeable { public static int port; public BluetoothSocket accept() throws java.io.IOException { if(port==0) throw new java.io.IOException("none"); return new BluetoothSocket(new java.net.Socket("127.0.0.1",port)); } public void close(){} }

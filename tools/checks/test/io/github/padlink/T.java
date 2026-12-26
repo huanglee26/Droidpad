@@ -54,6 +54,12 @@ public class T {
   // see-through controls
   boolean[] hid={false}; var v=new PadView(null,0,1,false,false,false,false,x->{}); v.setOverlay(()->hid[0]=true); v.onSizeChanged(2400,1080,0,0); var im=new BufferedImage(2400,1080,1);var g=im.createGraphics();g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,java.awt.RenderingHints.VALUE_ANTIALIAS_ON);g.setPaint(new java.awt.GradientPaint(0,0,new java.awt.Color(0x9fd8ff),0,1080,new java.awt.Color(0xf4fff0)));g.fillRect(0,0,2400,1080);v.onDraw(new android.graphics.Canvas(g));javax.imageio.ImageIO.write(im,"png",new java.io.File(System.getProperty("shots")+"/overlay.png"));
   float u=1080/100f; v.onTouchEvent(ev(0,0,1200,9*u)); ok(hid[0],"hide button"); }
+ static void bridge() throws Exception { android.bluetooth.BluetoothServerSocket.port=47821; android.os.Handler.q.clear();
+  var ad=new android.bluetooth.BluetoothAdapter();var hid=new android.bluetooth.BluetoothHidDevice();var pc=new android.bluetooth.BluetoothDevice(); int[] rum={0};
+  var l=new BluetoothLink(new android.content.Context(),ad,null,true,false); Link.replace(l); ad.l.onServiceConnected(19,hid); hid.cb.onAppStatusChanged(null,true); hid.cb.onConnectionStateChanged(pc,2); Thread.sleep(500);
+  ok(S(l).equals("CONNECTED Xbox on PC"),"bridge status "+S(l)); l.setListener(new Link.Listener(){public void onStatus(Link.Status s,String t){}public void onRumble(int s){rum[0]=s;}});
+  int n=hid.sent.size(); PadState p=new PadState();p.buttons=PadState.NORTH;p.rt=99;p.lx=1234;p.addKey(5);l.update(p);Thread.sleep(150); boolean quiet=true,key=false; for(var b:hid.sent.subList(n,hid.sent.size())){ if(b.length==9&&b[0]!=0)quiet=false; if(b.length==8&&b[2]==5)key=true; } ok(quiet&&key,"plain gamepad rests, keyboard stays"); 
+  Thread.sleep(200); p.clear(); l.update(p); Thread.sleep(150); Link.replace(null); android.bluetooth.BluetoothServerSocket.port=0; Thread.sleep(200); }
  static void gyro(){ var g=new Gyro(Gyro.STICK,1); g.gravity(0,9.8f,0); g.rotate(0,0,0.01f,.01f); ok(g.x==0&&g.y==0,"still"); g.rotate(0,-1,0,.01f); ok(g.x>.3f&&g.y==0,"turn right "+g.x); g.rotate(1,0,0,.01f); ok(g.y>.3f&&g.x==0,"tip up"); g.rotate(0,-20,0,.01f); ok(g.x==1,"full");
   var f=new Gyro(Gyro.STICK,1); f.gravity(0,0,9.8f); f.rotate(0,0,-1,.01f); ok(f.x>.3f,"turn right lying flat"); var m=new Gyro(Gyro.MOUSE,1); m.gravity(0,9.8f,0); m.rotate(0,-1,0,.01f); ok(Math.abs(m.x-9.5f)<.01f,"mouse "+m.x);
   float[] a=Motion.toScreen(1,0,0,0),b=Motion.toScreen(1,9.8f,0,0),c=Motion.toScreen(3,-9.8f,0,0); ok(b[1]>9&&c[1]>9,"up in both landscapes");
@@ -80,7 +86,7 @@ public class T {
   var a=L.items.stream().filter(i->i.mask==PadState.SOUTH&&i.kind==1).findFirst().get();d(v,a);ok(g[0].buttons==9,"touch and pad");u(v,a);v.setController(new PadState());ok(g[0].sameController(new PadState()),"let go"); }
  static void bt(){ var H=android.os.Handler.class; android.os.Handler.q.clear();
   var ad=new android.bluetooth.BluetoothAdapter();var hid=new android.bluetooth.BluetoothHidDevice();var pc=new android.bluetooth.BluetoothDevice(); var ctx=new android.content.Context();
-  var l=new BluetoothLink(ctx,ad,null,true); Link.replace(l); ok(android.content.Context.svc==1,"service"); hid.refuse=2; ad.l.onServiceConnected(19,hid); l.resume(); 
+  var l=new BluetoothLink(ctx,ad,null,true,false); Link.replace(l); ok(android.content.Context.svc==1,"service"); hid.refuse=2; ad.l.onServiceConnected(19,hid); l.resume(); 
   for(int i=0;i<4&&hid.regs==0;i++)android.os.Handler.run(); ok(hid.regs==1,"one registration "+hid.regs); android.os.Handler.run(); ok(hid.regs==1,"still one "+hid.regs);
   hid.cb.onAppStatusChanged(pc,true); ok(S(l).startsWith("WAITING Ready")&&hid.connects==0,"ready "+S(l));
   var in=new android.content.Intent("");in.dev=pc;in.st=12;android.content.Context.rx.onReceive(ctx,in); android.os.Handler.run(); ok(hid.connects==1,"connects after pairing "+hid.connects);
@@ -138,5 +144,6 @@ public class T {
   if(a.length>0){ System.out.println("found "+WifiLink.find().size());
    for(String pin:new String[]{"111111",a[0]}){ WifiLink l=new WifiLink("127.0.0.1",Integer.parseInt(pin),true); String[] st={""}; l.setListener(new Link.Listener(){public void onStatus(Link.Status s,String t){st[0]=s+" "+t;}public void onRumble(int s){System.out.println("RUMBLE "+s);}});
     l.start(); Thread.sleep(400); System.out.println("status "+st[0]); ok(st[0].startsWith(pin.equals(a[0])?"CONNECTED":"ERROR Wrong PIN"),"wifi "+st[0]); PadState p=new PadState(); p.buttons=PadState.SOUTH|PadState.UP;p.lx=-32767;p.ry=1234;p.lt=200;p.mx=40;p.my=-25;p.wheel=120;p.pan=-240;p.mouse=1;p.mods=2;p.addKey(4);p.addKey(0x52); l.update(p); Thread.sleep(100); p.clear();p.mouse=0; l.update(p); Thread.sleep(100); l.stop(); Thread.sleep(100);} }
+  if(a.length>0) bridge();
   System.out.println("fails="+fails); System.exit(fails==0?0:1);
  } }

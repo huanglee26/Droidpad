@@ -195,8 +195,8 @@ public class MainActivity extends Activity {
         help.setText(link == 2
                 ? "Games on this phone see an Xbox 360 controller, from touch controls or a real one. Needs the free Shizuku app, no root."
                 : link == 0
-                ? "For Windows PCs. Run padlink_server.py on the PC first, on the same network."
-                : "For PCs, Android phones and Android TV. If the two were paired before, unpair on both first, then choose Pair a new device.");
+                ? "For Windows PCs. Run PadLink-PC.exe on the PC first, on the same network."
+                : "For PCs, Android phones and Android TV. On a Windows PC, also run PadLink-PC.exe so games see an Xbox controller. If the two were paired before, unpair on both first, then choose Pair a new device.");
         showControllers();
         message.setText("");
         showRunning(link == 2 && GameService.running);
@@ -378,7 +378,7 @@ public class MainActivity extends Activity {
             names[i + 1] = n == null ? paired.get(i).getAddress() : n;
         }
         new AlertDialog.Builder(this).setTitle("Control which device?").setItems(names, (d, i) -> {
-            if (i > 0) open(new BluetoothLink(this, a, paired.get(i - 1), mouse()));
+            if (i > 0) open(new BluetoothLink(this, a, paired.get(i - 1), mouse(), layout == PadLayout.PLAYSTATION));
             else startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
                     .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180), ASK_VISIBLE);
         }).show();
@@ -407,7 +407,7 @@ public class MainActivity extends Activity {
             if (result == RESULT_OK) startBluetooth(); else message.setText("Turn on Bluetooth to continue.");
         } else if (code == ASK_VISIBLE) {
             if (result == RESULT_CANCELED) message.setText("The other device can't see this phone unless you allow it.");
-            else open(new BluetoothLink(this, adapter(), null, mouse()));
+            else open(new BluetoothLink(this, adapter(), null, mouse(), layout == PadLayout.PLAYSTATION));
         }
     }
 
