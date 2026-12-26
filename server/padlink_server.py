@@ -10,6 +10,7 @@ Options:        --xbox   always act as an Xbox controller, even with the PlaySta
 """
 import argparse
 import ctypes
+import ipaddress
 import os
 import pathlib
 import queue
@@ -43,6 +44,15 @@ SCAN.update({0x28: 0x1C, 0x29: 0x01, 0x2A: 0x0E, 0x2B: 0x0F, 0x2C: 0x39, 0x2D: 0
              0x51: 0xE050, 0x52: 0xE048, 0x65: 0xE05D, 0xE0: 0x1D, 0xE1: 0x2A, 0xE2: 0x38, 0xE3: 0xE05B,
              0xE4: 0xE01D, 0xE5: 0x36, 0xE6: 0xE038, 0xE7: 0xE05C})
 REPEAT_DELAY, REPEAT_EVERY, CAPS = 0.45, 0.035, 0x39
+
+
+TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
+
+
+def is_private(ip):
+    """Home, office and Tailscale addresses. Anything else came straight from the internet."""
+    address = ipaddress.ip_address(ip)
+    return address.is_private or address in TAILSCALE
 
 
 class TestPad:
@@ -195,7 +205,7 @@ class Session:
 
 
 class Server:
-    def __init__(self, pin, make_pad, force_xbox=False, mouse=None, keys=None, port=PORT, bind="0.0.0.0"):
+    def __init__(self, pin, make_pad, force_xbox=False, mouse=None, keys=None, allow_internet=False, port=PORT, bind="0.0.0.0"):
         self.pin, self.make_pad, self.force_xbox = pin, make_pad, force_xbox
         self.mouse, self.keys = mouse or NoMouse(), keys or NoKeys()
         self.sessions, self.bad, self.rumbles = {}, {}, queue.SimpleQueue()
@@ -205,6 +215,7 @@ class Server:
         self.sock.bind((bind, port))
         self.sock.settimeout(0.02)
         self.lock = threading.RLock()
+        self.allow_internet, self.warned = allow_internet, False
         self.last_error, self.retry_at = None, 0.0
         self.streams = {}  # Bluetooth phones; pairing takes the place of the PIN
 
@@ -228,7 +239,12 @@ class Server:
     def step(self):
         try:
             data, addr = self.sock.recvfrom(256)
-            self.receive(data, addr)
+            if self.allow_internet or is_private(addr[0]):
+                self.receive(data, addr)
+            elif not self.warned:
+                self.warned = True
+                print("Ignored a connection straight from the internet. It wouldn't be encrypted, so use Tailscale "
+                      "instead.", flush=True)
         except (socket.timeout, ConnectionResetError):
             pass
         with self.lock:
@@ -506,10 +522,24 @@ def ensure_driver(ask_user=True, quiet=False):
     return False
 
 
-def my_address():
+def tailscale_address():
+    """This PC's Tailscale address, or None. 100.100.100.100 is Tailscale's own service on every device."""
+    ip = my_address("100.100.100.100")
+    return ip if ip != "unknown" and ipaddress.ip_address(ip) in TAILSCALE else None
+
+
+def announce_tailscale(pin):
+    """Tailscale may be turned on after PadLink, so keep looking until it is there."""
+    while not (ip := tailscale_address()):
+        time.sleep(5)
+    print(f"  From another network (Tailscale): PC address {ip}   PIN {pin}\n", flush=True)
+
+
+def my_address(towards="10.255.255.255"):
+    """The address this PC uses to reach another one. Nothing is sent."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        s.connect(("10.255.255.255", 1))
+        s.connect((towards, 1))
         return s.getsockname()[0]
     except OSError:
         return "unknown"
@@ -523,6 +553,8 @@ def main():
     p.add_argument("--pad-only", action="store_true", help="ignore the phone's touchpad and keyboard")
     p.add_argument("--no-setup", action="store_true", help="don't offer to install the driver")
     p.add_argument("--quiet-setup", action="store_true", help="install the driver without questions if it is missing")
+    p.add_argument("--allow-internet", action="store_true",
+                   help="accept phones from public addresses; not encrypted, so avoid it")
     p.add_argument("--test", action="store_true", help="print input instead of creating a controller")
     args = p.parse_args()
     if os.name == "nt" and not args.test and not ensure_driver(not args.no_setup, args.quiet_setup):
@@ -535,12 +567,13 @@ def main():
     else:
         windows = hasattr(ctypes, "WinDLL")
         mouse, keys = (WindowsMouse(), WindowsKeys()) if windows else (None, None)
-    server = Server(pin, TestPad if args.test else RealPad, args.xbox, mouse, keys)
+    server = Server(pin, TestPad if args.test else RealPad, args.xbox, mouse, keys, args.allow_internet)
     if os.name == "nt":
         threading.Thread(target=bluetooth_loop, args=(server,), daemon=True).start()
     print("PadLink is ready. Keep this window open while you play.\n\n"
           "  Bluetooth: pair the phone, then start PadLink in Bluetooth mode. It connects by itself.\n"
           f"  Wi-Fi:     PC address {my_address()}   PIN {pin}\n", flush=True)
+    threading.Thread(target=announce_tailscale, args=(pin,), daemon=True).start()
     try:
         while True:
             server.step()

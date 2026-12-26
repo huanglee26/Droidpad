@@ -116,6 +116,9 @@ public class MainActivity extends Activity {
         wifiBox.addView(find, below(12));
         wifiBox.addView(host, below(10));
         wifiBox.addView(pin, below(10));
+        TextView away = button("Play from another network", CARD, INK);
+        away.setOnClickListener(v -> showAway());
+        wifiBox.addView(away, below(10));
         page.addView(wifiBox);
         overlay = option("Touch controls over games", "overlay", true);
         page.addView(overlay);
@@ -195,7 +198,7 @@ public class MainActivity extends Activity {
         help.setText(link == 2
                 ? "Games on this phone see an Xbox 360 controller, from touch controls or a real one. Needs the free Shizuku app, no root."
                 : link == 0
-                ? "For Windows PCs. Run PadLink-PC.exe on the PC first, on the same network."
+                ? "For Windows PCs. Run PadLink-PC.exe on the PC first. Works on the same network, or from anywhere with Tailscale."
                 : "For PCs, Android phones and Android TV. On a Windows PC, also run PadLink-PC.exe so games see an Xbox controller. If the two were paired before, unpair on both first, then choose Pair a new device.");
         showControllers();
         message.setText("");
@@ -254,6 +257,20 @@ public class MainActivity extends Activity {
         updateNote.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
+    /** The internet has no safe direct way in, so the private network app does the connecting and encrypting. */
+    private void showAway() {
+        new AlertDialog.Builder(this).setTitle("Play from another network")
+                .setMessage("Use the free Tailscale app. It links your phone and PC privately, on any Wi-Fi or mobile data.\n\n"
+                        + "1. Install Tailscale on this phone and on the PC. Sign in to the same account on both and turn it on.\n"
+                        + "2. Open PadLink-PC on the PC. It shows an address starting with 100 and a PIN.\n"
+                        + "3. Type both here, then start.\n\n"
+                        + "That address also works at home. The PC must stay awake with PadLink-PC open, "
+                        + "and the PIN changes each time PadLink-PC is opened.")
+                .setPositiveButton("Get Tailscale", (d, i) -> startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://play.google.com/store/apps/details?id=com.tailscale.ipn"))))
+                .setNegativeButton("Close", null).show();
+    }
+
     /** Plain log the user can copy when something doesn't connect. */
     private void showDetails() {
         String text = Link.history();
@@ -269,8 +286,9 @@ public class MainActivity extends Activity {
         find.setEnabled(false);
         find.setText("Searching…");
         message.setText("");
+        String known = host.getText().toString().trim();
         new Thread(() -> {
-            Map<String, String> found = WifiLink.find();
+            Map<String, String> found = WifiLink.find(known);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 find.setEnabled(true);

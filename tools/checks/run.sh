@@ -17,4 +17,9 @@ java -Djava.awt.headless=true -Dshots="$out/shots" -cp "$out/classes" io.github.
 grep -q "Mouse move 40,-25" "$out/server.log" && grep -q "Key 04 scan 1E down" "$out/server.log"
 grep -q "Connected: Fake Bluetooth as Xbox 360" "$out/server.log" && grep -q "Xbox NORTH  LT0 RT99 L(1234,0)" "$out/server.log"
 grep -q "Disconnected: Fake Bluetooth" "$out/server.log"
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=server python3 - <<'PY'
+import padlink_server as p
+assert all(map(p.is_private, ["192.168.1.5", "10.0.0.2", "172.20.1.1", "127.0.0.1", "100.64.0.1", "100.127.255.1"]))
+assert not any(map(p.is_private, ["8.8.8.8", "100.128.0.1", "100.63.0.1", "112.198.1.1"]))
+PY
 echo "All checks passed"

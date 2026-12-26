@@ -9,6 +9,7 @@ For the next AI or developer working on PadLink. Last updated 26 December 2026.
 - Layouts tuned for different types of games.
 - Auto-update, and these notes.
 - A virtual Xbox controller for games on the phone itself, and gyro controls.
+- Playing from a different network than the PC.
 - A generic or USB-C controller plugged into the phone, passed on so Xbox-only PC games accept it.
 
 The repo is called Droidpad; the app is still called PadLink. The owner works from a phone, so installable builds
@@ -22,6 +23,7 @@ matter more than source code.
 | Wi-Fi | App code tested against the real helper, printing mode only; never run on Windows |
 | Virtual Xbox controller and mouse on Windows | Tested on every push on a real Windows 11 machine, through XInput |
 | Bluetooth channel to the PC app | Both ends pass a joint check over TCP; the Windows Bluetooth calls never ran with a real phone |
+| Another network | Wi-Fi mode through Tailscale. Address checks are tested; never tried over a real Tailscale link |
 | Bluetooth | Pairs and connects to an ROG Ally X (Windows 11). Mouse and keyboard work; the plain gamepad isn't seen by Steam |
 | Auto-update | Never run on a phone |
 | This phone mode (Shizuku) | Compiles; app side and mapping pass simulated checks. The native uinput code has never run on a phone |
@@ -99,7 +101,8 @@ works, not that Android behaves that way.
 - `app/test.keystore` is public, so its signature proves nothing. Updates are only as safe as write access to this repo.
   Before wider release, move to a private key in GitHub secrets. Everyone must then reinstall once.
 - Wi-Fi traffic isn't encrypted. The 6-digit PIN stops casual use, not someone recording the network, and the helper
-  can type and click on the PC. Encryption would be a worthwhile next step.
+  can type and click on the PC. That is why the PC app ignores public
+  addresses and remote play goes through Tailscale, which encrypts. Keep that guard unless PadLink encrypts by itself.
 
 ## Ideas not started
 Custom button positions and sizes, switching game type without disconnecting, vibration in This phone mode, self-update for the PC app,

@@ -92,7 +92,8 @@ final class WifiLink extends Link {
         else if (lastReply != 0 && ms(now - lastReply) < 1500)
             report(Status.CONNECTED, "Wi-Fi  " + Math.max(1, Math.round(ping)) + " ms");
         else if (lastReply != 0) report(Status.WAITING, "Reconnecting…");
-        else if (ms(now - started) > 3000) report(Status.ERROR, "No reply from PC");
+        else if (ms(now - started) > 3000) report(Status.ERROR, overTailscale(host)
+                ? "No reply. Is Tailscale on, on both devices?" : "No reply from PC");
     }
 
     private void receive() {
@@ -125,17 +126,30 @@ final class WifiLink extends Link {
         }
     }
 
+    /** Tailscale gives every device an address from 100.64 to 100.127, or a name ending in ts.net. */
+    static boolean overTailscale(String host) {
+        if (host.endsWith(".ts.net")) return true;
+        String[] p = host.split("\\.");
+        if (p.length != 4 || !p[0].equals("100")) return false;
+        try { int second = Integer.parseInt(p[1]); return second >= 64 && second <= 127; }
+        catch (NumberFormatException e) { return false; }
+    }
+
     private static long ms(long nanos) { return nanos / 1_000_000; }
 
-    /** Looks for PC helpers on this network. Blocks for about a second. Returns address to name. */
-    static Map<String, String> find() {
+    /** Looks for PC helpers on this network and at the last used address, which may be far away. Blocks for about a second. Returns address to name. */
+    static Map<String, String> find(String known) {
         Map<String, String> found = new LinkedHashMap<>();
         try (DatagramSocket s = new DatagramSocket()) {
             s.setBroadcast(true);
             s.setSoTimeout(150);
             byte[] ask = Proto.simple(Proto.FIND);
             byte[] buf = new byte[128];
+            InetAddress last = null;
+            try { if (!known.isEmpty()) last = InetAddress.getByName(known); }
+            catch (java.net.UnknownHostException gone) { }
             for (int round = 0; round < 3; round++) {
+                if (last != null) ask(s, ask, last);
                 ask(s, ask, InetAddress.getByName("255.255.255.255"));
                 for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                     if (!n.isUp() || n.isLoopback()) continue;

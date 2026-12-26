@@ -27,6 +27,16 @@ The PlayStation layout appears as a DualShock 4; the others appear as an Xbox 36
 If a game ignores the DualShock 4, run the helper with `--xbox`. Use `--test` to print input only.
 Traffic is not encrypted, so use it on a network you trust.
 
+## From another network
+PadLink works over [Tailscale](https://tailscale.com), a free private network app, on any Wi-Fi or mobile data:
+
+1. Install Tailscale on the phone and the PC, sign in to the same account on both, and turn it on.
+2. Open `PadLink-PC.exe`. It shows an address starting with 100 and a PIN.
+3. Enter both in PadLink's Wi-Fi mode and start.
+
+Don't open a port on your router for PadLink. Its own traffic isn't encrypted and it can type on the PC, so
+`PadLink-PC.exe` ignores public internet addresses. To see the game from afar, use Steam Link or similar.
+
 ## Game types
 **Standard** has every button. **Shooter** has bigger sticks and a large fire button. **Racing** has analog pedals
 and optional tilt steering (no right stick). **Fighting** has a big D-pad and eight arcade buttons, and **Retro**

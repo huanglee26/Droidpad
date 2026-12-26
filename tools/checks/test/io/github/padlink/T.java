@@ -60,6 +60,7 @@ public class T {
   ok(S(l).equals("CONNECTED Xbox on PC"),"bridge status "+S(l)); l.setListener(new Link.Listener(){public void onStatus(Link.Status s,String t){}public void onRumble(int s){rum[0]=s;}});
   int n=hid.sent.size(); PadState p=new PadState();p.buttons=PadState.NORTH;p.rt=99;p.lx=1234;p.addKey(5);l.update(p);Thread.sleep(150); boolean quiet=true,key=false; for(var b:hid.sent.subList(n,hid.sent.size())){ if(b.length==9&&b[0]!=0)quiet=false; if(b.length==8&&b[2]==5)key=true; } ok(quiet&&key,"plain gamepad rests, keyboard stays"); 
   Thread.sleep(200); p.clear(); l.update(p); Thread.sleep(150); Link.replace(null); android.bluetooth.BluetoothServerSocket.port=0; Thread.sleep(200); }
+ static void away(){ for(String h:new String[]{"100.64.0.1","100.127.9.9","pc.tail1234.ts.net"}) ok(WifiLink.overTailscale(h),h); for(String h:new String[]{"100.63.0.1","100.128.0.1","192.168.1.2","100.x.1.1","my-pc"}) ok(!WifiLink.overTailscale(h),h); }
  static void gyro(){ var g=new Gyro(Gyro.STICK,1); g.gravity(0,9.8f,0); g.rotate(0,0,0.01f,.01f); ok(g.x==0&&g.y==0,"still"); g.rotate(0,-1,0,.01f); ok(g.x>.3f&&g.y==0,"turn right "+g.x); g.rotate(1,0,0,.01f); ok(g.y>.3f&&g.x==0,"tip up"); g.rotate(0,-20,0,.01f); ok(g.x==1,"full");
   var f=new Gyro(Gyro.STICK,1); f.gravity(0,0,9.8f); f.rotate(0,0,-1,.01f); ok(f.x>.3f,"turn right lying flat"); var m=new Gyro(Gyro.MOUSE,1); m.gravity(0,9.8f,0); m.rotate(0,-1,0,.01f); ok(Math.abs(m.x-9.5f)<.01f,"mouse "+m.x);
   float[] a=Motion.toScreen(1,0,0,0),b=Motion.toScreen(1,9.8f,0,0),c=Motion.toScreen(3,-9.8f,0,0); ok(b[1]>9&&c[1]>9,"up in both landscapes");
@@ -135,13 +136,13 @@ public class T {
        v.onTouchEvent(ev(0,0,k.x+k.hw*.6f,k.y-k.hw*.6f));v.onTouchEvent(ev(5,1,k.x+k.hw*.6f,k.y-k.hw*.6f,f.x,f.y));}
      v.onDraw(new android.graphics.Canvas(g)); javax.imageio.ImageIO.write(im,"png",new java.io.File(System.getProperty("shots")+"/"+n[st]+"_"+gm+"_"+s[0]+".png")); }
   }
-  bt(); pads(); phone(); gyro();
+  bt(); pads(); phone(); gyro(); away();
   ok(Tilt.steer(0,9.8f,0)==0,"level");ok(Tilt.steer(-9.8f*.7071f,9.8f*.7071f,0)==1,"tilt right");float ha=Tilt.steer(9.8f*.342f,9.8f*.94f,0);ok(ha<-.4&&ha>-.55,"tilt left "+ha);
   {PadState[] g={new PadState()};PadView v=new PadView(null,0,2,false,false,true,true,x->g[0].set(x));v.onSizeChanged(2400,1080,0,0);v.setTilt(.5f);ok(g[0].lx==16384,"tilt lx");PadLayout L=new PadLayout(0,2,2400,1080,true);var k=L.items.stream().filter(z->z.kind==2).findFirst().get();v.onTouchEvent(ev(0,0,k.x-k.hw,k.y));ok(g[0].lx<-32000,"stick beats tilt");v.onTouchEvent(ev(1,0,0,0));v.releaseAll();v.setTilt(0);ok(g[0].lx==0,"tilt off");
    var gs=L.items.stream().filter(z->z.kind==12).findFirst().get();v.setTilt(.4f);v.onTouchEvent(ev(0,0,gs.x,gs.y+gs.hh*.2f));v.setStatus(Link.Status.CONNECTED,"Wi-Fi  4 ms");shot(v,new int[]{2400,1080},"race");}
   ok(HidReport.pack(new PadState()).length==9,"hid len"); StringBuilder sb=new StringBuilder(); for(byte b:HidReport.descriptor(true))sb.append(String.format("%02x",b)); System.out.println("DESC "+sb);
   // real wifi link to real python server
-  if(a.length>0){ System.out.println("found "+WifiLink.find().size());
+  if(a.length>0){ System.out.println("found "+WifiLink.find("127.0.0.1").size());
    for(String pin:new String[]{"111111",a[0]}){ WifiLink l=new WifiLink("127.0.0.1",Integer.parseInt(pin),true); String[] st={""}; l.setListener(new Link.Listener(){public void onStatus(Link.Status s,String t){st[0]=s+" "+t;}public void onRumble(int s){System.out.println("RUMBLE "+s);}});
     l.start(); Thread.sleep(400); System.out.println("status "+st[0]); ok(st[0].startsWith(pin.equals(a[0])?"CONNECTED":"ERROR Wrong PIN"),"wifi "+st[0]); PadState p=new PadState(); p.buttons=PadState.SOUTH|PadState.UP;p.lx=-32767;p.ry=1234;p.lt=200;p.mx=40;p.my=-25;p.wheel=120;p.pan=-240;p.mouse=1;p.mods=2;p.addKey(4);p.addKey(0x52); l.update(p); Thread.sleep(100); p.clear();p.mouse=0; l.update(p); Thread.sleep(100); l.stop(); Thread.sleep(100);} }
   if(a.length>0) bridge();
