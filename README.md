@@ -1,0 +1,43 @@
+# PadLink
+
+Turns an Android phone (9 or newer) into a game controller with Xbox, PlayStation and Switch layouts.
+
+| Mode | Works with | Setup on the other device |
+|---|---|---|
+| Wi-Fi | Windows PC games | Run the helper below |
+| Bluetooth | PC, Android, Android TV | None, just pair |
+
+It does not connect directly to Xbox, PlayStation or Switch consoles.
+
+## Get the APK
+Push this folder to a GitHub repo. The **Build APK** action runs by itself and puts `PadLink.apk` under Releases.
+Or open the folder in Android Studio and press Run.
+
+## Wi-Fi
+1. On the PC: `pip install vgamepad` and accept the ViGEmBus driver installer.
+2. Run `python padlink_server.py` and allow it through the firewall on private networks.
+3. On the phone, tap **Find my PC**, enter the PIN, then **Start controller**.
+
+The PlayStation layout appears as a DualShock 4; the others appear as an Xbox 360 controller.
+If a game ignores the DualShock 4, run the helper with `--xbox`. Use `--test` to print input only.
+Traffic is not encrypted, so use it on a network you trust.
+
+## Touchpad as a mouse
+Works over Wi-Fi and Bluetooth. Drag to move, tap to click, two-finger tap to right-click,
+two-finger drag to scroll, tap then drag to hold the left button. On the PlayStation layout,
+hold still for half a second for the PAD button. Turn it off in the app, or with `--pad-only` on the PC.
+Windows blocks it in programs running as administrator unless the helper also runs as administrator.
+
+## Keyboard
+The keyboard button opens a full PC keyboard with a touchpad above it. Tap Shift, Ctrl or Alt once and it
+stays down for the next key, or hold it. Tap Win for the Start menu, or hold it for shortcuts such as Win+D.
+Over Wi-Fi, key presses are not encrypted: use Bluetooth to type passwords.
+
+After changing the mouse and keyboard option, remove the Bluetooth pairing on both devices and pair again.
+
+## Bluetooth
+Start, choose **Pair a new device**, then pair from the other device's Bluetooth settings.
+It is a generic gamepad: on a PC, use Steam Input for games that only accept Xbox controllers.
+Keep the app on screen; Android stops the gamepad role when it is in the background.
+
+`app/test.keystore` is a public test key. Make your own before publishing the app.
