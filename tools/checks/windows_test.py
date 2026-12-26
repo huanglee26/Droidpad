@@ -31,6 +31,11 @@ def controllers():
     return found
 
 
+def stop():
+    """The exe starts a second copy of itself, so stop both or the build machine waits forever."""
+    subprocess.call(["taskkill", "/F", "/T", "/PID", str(process.pid)], stdout=subprocess.DEVNULL)
+
+
 def expect(what, check, seconds=8):
     end = time.time() + seconds
     while time.time() < end:
@@ -39,7 +44,7 @@ def expect(what, check, seconds=8):
             return
         time.sleep(0.05)
     print("FAIL", what, [(p.buttons, p.lt, p.rt, p.lx, p.ly, p.rx, p.ry) for p in controllers()])
-    process.kill()
+    stop()
     sys.exit(1)
 
 
@@ -76,5 +81,5 @@ want_input = {}
 expect("everything released", shows(buttons=0, lt=0, lx=0, ry=0))
 if "not available" in "".join(output) or "Traceback" in "".join(output):
     print("note: see output above")
-process.kill()
+stop()
 print("Windows checks passed")
