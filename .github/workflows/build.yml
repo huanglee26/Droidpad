@@ -1,73 +1,25 @@
 name: Build
-on:
-  push:
-    branches: ["**"]
-  workflow_dispatch:
-permissions:
-  contents: write
+on: { push: { branches: [pc-probe] } }
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: "17" }
-      - run: tools/checks/run.sh
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: "8.10.2" }
-      - run: gradle assembleDebug --no-daemon
-      - run: cp app/build/outputs/apk/debug/app-debug.apk PadLink.apk
-      - uses: actions/upload-artifact@v4
-        with: { name: apk, path: PadLink.apk }
-
-  pc:
-    runs-on: windows-latest
-    timeout-minutes: 8
+  probe:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025], mode: [plain-del, notify-unreg-del, notify, notify-hard] } }
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      # Unpacked by hand: installing vgamepad opens the driver's setup window, which nobody can click here.
-      - name: Get vgamepad and its driver
+      - run: |
+          curl -sSfL "$(curl -sSf https://pypi.org/pypi/vgamepad/0.1.0/json | python -c "import json,sys;print([u['url'] for u in json.load(sys.stdin)['urls'] if u['packagetype']=='sdist'][0])")" -o v.tgz
+          mkdir pc && tar xzf v.tgz -C pc --strip-components=1 && cp "$(find pc -iname 'ViGEmBusSetup_x64.msi' | head -1)" bus.msi
+      - shell: pwsh
         run: |
-          curl -sSfL "$(curl -sSf https://pypi.org/pypi/vgamepad/0.1.0/json | python -c "import json,sys;print([u['url'] for u in json.load(sys.stdin)['urls'] if u['packagetype']=='sdist'][0])")" -o vgamepad.tar.gz
-          mkdir pc && tar xzf vgamepad.tar.gz -C pc --strip-components=1
-          find pc -iname "*.msi" -o -iname "*.dll" -o -iname "LICENSE*"
-          cp "$(find pc -iname 'ViGEmBusSetup_x64.msi' | head -1)" pc/ViGEmBusSetup_x64.msi
-      - run: pip install pyinstaller==6.*
-      - name: Build PadLink-PC.exe
-        run: >
-          pyinstaller --noconfirm --onefile --console --name PadLink-PC --paths pc --hidden-import vgamepad
-          --add-binary "$(cygpath -w pc/vgamepad/win/vigem/client/x64/ViGEmClient.dll);vgamepad/win/vigem/client/x64"
-          --add-data "$(cygpath -w pc/ViGEmBusSetup_x64.msi);." server/padlink_server.py
-      - name: Install the driver on this test machine
-        shell: pwsh
-        run: |
-          $p = Start-Process msiexec -ArgumentList '/i', (Resolve-Path pc/ViGEmBusSetup_x64.msi), '/quiet', '/norestart', '/l*', 'driver.log' -Wait -PassThru
-          "msiexec: $($p.ExitCode)"
-          Get-PnpDevice -FriendlyName '*ViGEm*', '*Virtual Gamepad*' -ErrorAction SilentlyContinue | Format-Table -Auto
-      - name: Does the driver answer without the exe?
-        run: |
-          cd pc && python -c "import vgamepad as v,time; g=v.VX360Gamepad(); g.update(); print('driver answers')" || true
-          cd .. && powershell -c "pnputil /enum-devices /class System | Select-String -Context 1,5 -Pattern 'igem'" || true
-          powershell -c "Get-Content driver.log -Tail 15" || true
-      - run: python tools/checks/windows_test.py dist/PadLink-PC.exe --no-setup
-        timeout-minutes: 3
-      - uses: actions/upload-artifact@v4
-        with: { name: pc, path: dist/PadLink-PC.exe }
-
-  release:
-    if: github.ref == 'refs/heads/main'
-    needs: [build, pc]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { merge-multiple: true }
-      - name: Publish release
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: >
-          gh release create "build-${{ github.run_number }}" PadLink.apk PadLink-PC.exe server/padlink_server.py
-          --title "PadLink test build ${{ github.run_number }}" --target "$GITHUB_SHA"
-          --notes "PadLink.apk goes on the phone. PadLink-PC.exe goes on a Windows PC, so games see an Xbox controller over Bluetooth or Wi-Fi. Use both from the same build."
+          Start-Process msiexec -ArgumentList '/i', (Resolve-Path bus.msi), '/quiet', '/norestart' -Wait
+          Get-ChildItem C:\Windows\System32\drivers\ViGEm*,C:\Windows\System32\DriverStore\FileRepository\vigem*\*.sys,pc\vgamepad\win\vigem\client\x64\*.dll -ErrorAction SilentlyContinue | % { "$($_.Name) $($_.VersionInfo.FileVersion)" } | Tee-Object out.txt
+      - run: |
+          python tools/checks/probe.py ${{ matrix.mode }} >> out.txt 2>&1 &
+          for i in $(seq 1 25); do sleep 1; tasklist | grep -qi "python.exe" || { echo "process gone after $i s" >> out.txt; break; }; done
+          tasklist | grep -i python.exe >> out.txt || true
+          cp out.txt final.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.os }}-${{ matrix.mode }}", path: final.txt }
