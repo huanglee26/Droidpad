@@ -37,6 +37,28 @@ public class T {
  static float[] ax(float... kv){float[] a=new float[48];for(int i=0;i<kv.length;i+=2)a[(int)kv[i]]=kv[i+1];return a;}
  static boolean[] hs(int... k){boolean[] a=new boolean[48];for(int i:k)a[i]=true;return a;}
  static PadState rd(ControllerMap m,float[] a,boolean[] h,float[] lo,Integer... k){PadState p=new PadState();m.read(new HashSet<>(List.of(k)),a,h,lo,p);return p;}
+ static int[] info(int... kv){int[] i=new int[Native.INFO];i[0]=1;i[1]=2;for(int k=0;k<kv.length;k+=4){int b=2+kv[k]*4;i[b]=1;i[b+1]=kv[k+1];i[b+2]=kv[k+2];i[b+3]=kv[k+3];}return i;}
+ static void phone() throws Exception { PadState p=new PadState();
+  // Xbox-style: triggers on Z/RZ. Generic: right stick on Z/RZ, triggers on gas/brake.
+  int[] xb=info(0,-32768,32767,0,1,-32768,32767,0,2,0,255,0,3,-32768,32767,0,4,-32768,32767,0,5,0,255,0,16,-1,1,0,17,-1,1,0);
+  var r=new RawPad(xb,""); r.read(p); ok(p.sameController(new PadState()),"raw rest "+p.lt+" "+p.rx);
+  r.events(new int[]{1,0x130,1,3,2,255,3,3,32767,3,1,-32768,3,16,-1,0,0,0}); r.read(p); ok(p.buttons==(PadState.SOUTH|PadState.L2|PadState.LEFT)&&p.lt==255&&p.rt==0&&p.rx>32700&&p.ly>32700,"raw xbox "+p.buttons+" "+p.lt+" "+p.rt);
+  int[] ge=info(0,0,255,128,1,0,255,128,2,0,255,128,5,0,255,128,9,0,255,0,10,0,255,0); r=new RawPad(ge,""); r.read(p); ok(p.sameController(new PadState()),"raw generic rest");
+  r.events(new int[]{3,2,255,3,10,255,1,0x137,1}); r.read(p); ok(p.rx>32000&&p.lt==255&&p.rt==0&&(p.buttons&PadState.R1)!=0,"raw generic");
+  // a setup learned through Android's renamed axes still fits the raw ones
+  r=new RawPad(xb,"0=k97;6=a17:0:1;7=a18:0:1;13=a11:0:1;14=a14:0:1"); r.read(p); ok(p.lt==0&&p.rt==0,"learned rest "+p.lt); r.events(new int[]{1,0x131,1,3,5,255,3,3,32767,3,4,32767}); r.read(p); ok((p.buttons&1)!=0&&p.rt==255&&p.lt==0&&p.rx>32700&&p.ry<-32700,"learned raw "+p.rt+" "+p.rx);
+  // app <-> helper messages
+  int[] got=new int[8]; android.os.Binder fake=new android.os.Binder(){ protected boolean onTransact(int c,android.os.Parcel d,android.os.Parcel o,int f){ if(c==PhoneHelper.START){ android.os.IBinder app=d.readStrongBinder(); o.writeInt(0); try{ var q=android.os.Parcel.obtain();q.writeInt(5);q.writeString("Pad");q.writeIntArray(xb);app.transact(PhoneHelper.ADDED,q,null,1); q=android.os.Parcel.obtain();q.writeInt(5);q.writeIntArray(new int[]{1,0x130,1});app.transact(PhoneHelper.EVENTS,q,null,1);}catch(Exception e){throw new RuntimeException(e);} } else for(int i=0;i<7;i++)got[i]=d.readInt(); return true; } };
+  String[] seen={""}; var l=new PhoneLink(new android.content.Context(){public android.content.pm.PackageManager getPackageManager(){return new android.content.pm.PackageManager(){public android.content.pm.PackageInfo getPackageInfo(String a,int b){return new android.content.pm.PackageInfo();}};}},new PhoneLink.Controllers(){public void added(int i,String n,int[] f){seen[0]+=n+f.length;}public void events(int i,int[] e){seen[0]+=" e"+e[1];}public void removed(int i){}});
+  l.start(); rikka.shizuku.Shizuku.c.onServiceConnected(null,fake); ok(S(l).startsWith("CONNECTED")&&seen[0].equals("Pad258 e304"),"helper talk "+seen[0]); p.clear();p.buttons=3;p.ry=-9;l.update(p);ok(got[0]==3&&got[6]==-9,"state sent"); l.stop();
+  // see-through controls
+  boolean[] hid={false}; var v=new PadView(null,0,1,false,false,false,false,x->{}); v.setOverlay(()->hid[0]=true); v.onSizeChanged(2400,1080,0,0); var im=new BufferedImage(2400,1080,1);var g=im.createGraphics();g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,java.awt.RenderingHints.VALUE_ANTIALIAS_ON);g.setPaint(new java.awt.GradientPaint(0,0,new java.awt.Color(0x9fd8ff),0,1080,new java.awt.Color(0xf4fff0)));g.fillRect(0,0,2400,1080);v.onDraw(new android.graphics.Canvas(g));javax.imageio.ImageIO.write(im,"png",new java.io.File(System.getProperty("shots")+"/overlay.png"));
+  float u=1080/100f; v.onTouchEvent(ev(0,0,1200,9*u)); ok(hid[0],"hide button"); }
+ static void gyro(){ var g=new Gyro(Gyro.STICK,1); g.gravity(0,9.8f,0); g.rotate(0,0,0.01f,.01f); ok(g.x==0&&g.y==0,"still"); g.rotate(0,-1,0,.01f); ok(g.x>.3f&&g.y==0,"turn right "+g.x); g.rotate(1,0,0,.01f); ok(g.y>.3f&&g.x==0,"tip up"); g.rotate(0,-20,0,.01f); ok(g.x==1,"full");
+  var f=new Gyro(Gyro.STICK,1); f.gravity(0,0,9.8f); f.rotate(0,0,-1,.01f); ok(f.x>.3f,"turn right lying flat"); var m=new Gyro(Gyro.MOUSE,1); m.gravity(0,9.8f,0); m.rotate(0,-1,0,.01f); ok(Math.abs(m.x-9.5f)<.01f,"mouse "+m.x);
+  float[] a=Motion.toScreen(1,0,0,0),b=Motion.toScreen(1,9.8f,0,0),c=Motion.toScreen(3,-9.8f,0,0); ok(b[1]>9&&c[1]>9,"up in both landscapes");
+  PadState[] o={new PadState()}; var v=new PadView(null,0,0,false,false,true,true,x->o[0].set(x)); v.onSizeChanged(2400,1080,0,0); v.setAim(.5f,-.5f); ok(o[0].rx==16384&&o[0].ry<-16000,"aim stick"); PadState e=new PadState();e.rx=32767;v.setController(e);ok(Math.hypot(o[0].rx,o[0].ry)<32769,"stays round");
+  v.setController(new PadState());v.setAimOnly(true);v.setAim(.4f,0);ok(o[0].rx==0,"waits for trigger");v.moveMouse(50,0);ok(o[0].mx==0,"mouse waits");e.clear();e.lt=255;v.setController(e);ok(o[0].rx>13000,"aims with trigger");v.moveMouse(5.5f,0);v.moveMouse(5.5f,0);ok(o[0].mx==11,"mouse adds up "+o[0].mx); }
  static void pads(){ float[] z=new float[48]; var std=hs(0,1,11,14,15,16,17,18); var m=new ControllerMap();
   int[] code={96,97,99,100,102,103,106,107,108,109,110}, want={1,2,4,8,PadState.L1,PadState.R1,PadState.L3,PadState.R3,PadState.START,PadState.SELECT,PadState.HOME};
   for(int i=0;i<code.length;i++) ok(rd(m,ax(),std,z,code[i]).buttons==want[i],"key "+code[i]);
@@ -107,7 +129,7 @@ public class T {
        v.onTouchEvent(ev(0,0,k.x+k.hw*.6f,k.y-k.hw*.6f));v.onTouchEvent(ev(5,1,k.x+k.hw*.6f,k.y-k.hw*.6f,f.x,f.y));}
      v.onDraw(new android.graphics.Canvas(g)); javax.imageio.ImageIO.write(im,"png",new java.io.File(System.getProperty("shots")+"/"+n[st]+"_"+gm+"_"+s[0]+".png")); }
   }
-  bt(); pads();
+  bt(); pads(); phone(); gyro();
   ok(Tilt.steer(0,9.8f,0)==0,"level");ok(Tilt.steer(-9.8f*.7071f,9.8f*.7071f,0)==1,"tilt right");float ha=Tilt.steer(9.8f*.342f,9.8f*.94f,0);ok(ha<-.4&&ha>-.55,"tilt left "+ha);
   {PadState[] g={new PadState()};PadView v=new PadView(null,0,2,false,false,true,true,x->g[0].set(x));v.onSizeChanged(2400,1080,0,0);v.setTilt(.5f);ok(g[0].lx==16384,"tilt lx");PadLayout L=new PadLayout(0,2,2400,1080,true);var k=L.items.stream().filter(z->z.kind==2).findFirst().get();v.onTouchEvent(ev(0,0,k.x-k.hw,k.y));ok(g[0].lx<-32000,"stick beats tilt");v.onTouchEvent(ev(1,0,0,0));v.releaseAll();v.setTilt(0);ok(g[0].lx==0,"tilt off");
    var gs=L.items.stream().filter(z->z.kind==12).findFirst().get();v.setTilt(.4f);v.onTouchEvent(ev(0,0,gs.x,gs.y+gs.hh*.2f));v.setStatus(Link.Status.CONNECTED,"Wi-Fi  4 ms");shot(v,new int[]{2400,1080},"race");}

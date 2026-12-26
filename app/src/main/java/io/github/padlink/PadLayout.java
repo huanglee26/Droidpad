@@ -7,7 +7,7 @@ import java.util.List;
 final class PadLayout {
     static final int XBOX = 0, PLAYSTATION = 1, SWITCH = 2, KEYBOARD = 3, TOUCH = 4;
     static final int STANDARD = 0, SHOOTER = 1, RACING = 2, FIGHTING = 3, RETRO = 4;
-    static final int TO_PAD = 0, TO_KEYBOARD = 1, TO_TOUCH = 2;
+    static final int TO_PAD = 0, TO_KEYBOARD = 1, TO_TOUCH = 2, TO_HIDE = 3;
     static final int BUTTON = 0, FACE = 1, STICK_L = 2, STICK_R = 3, DPAD = 4, TRIGGER_L = 5, TRIGGER_R = 6, TOUCHPAD = 7,
             TOGGLE = 8, KEY = 9, CLICK = 10, PEDAL_L = 11, PEDAL_R = 12;
 
@@ -141,6 +141,8 @@ final class PadLayout {
         face(w - 34, 59, 17, 11);
         centre(59, 14);
     }
+
+    void addHideButton() { circle(TOGGLE, TO_HIDE, c, 9, 6, "hide"); }
 
     private void shoulders() {
         rect(TRIGGER_L, PadState.L2, 19, 11, 14, 8, top(0));

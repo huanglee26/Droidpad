@@ -65,6 +65,30 @@ final class ControllerMap {
         return b.toString();
     }
 
+    /**
+     * A setup learned through Android, for use on raw Linux input. For controllers it knows, Android
+     * renames the trigger and right stick axes, so names that don't exist here get their raw equivalent.
+     */
+    ControllerMap forRaw(boolean[] has) {
+        ControllerMap m = new ControllerMap();
+        m.custom = custom;
+        boolean old = has[RX] && has[RY] && !has[GAS] && !has[BRAKE];
+        for (int i = 0; i < STEPS; i++) {
+            Source s = learned[i];
+            if (s != null && s.axis >= 0) {
+                boolean left = s.axis == LTRIGGER || s.axis == BRAKE, right = s.axis == RTRIGGER || s.axis == GAS;
+                if (left || right) {
+                    int named = left ? BRAKE : GAS;
+                    if (has[named]) s = new Source(named, 0, 1);
+                    else if (old) s = new Source(left ? Z : RZ, -1, 1);
+                } else if (old && i == RIGHT_X && s.axis == Z) s = new Source(RX, 0, s.dir);
+                else if (old && i == RIGHT_Y && s.axis == RZ) s = new Source(RY, 0, s.dir);
+            }
+            m.learned[i] = s;
+        }
+        return m;
+    }
+
     /** has[] tells which axes the controller really has; low[] is each axis's smallest value. */
     void read(Set<Integer> keys, float[] axes, boolean[] has, float[] low, PadState out) {
         out.clear();

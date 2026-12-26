@@ -6,6 +6,7 @@ Turns an Android phone (9 or newer) into a game controller with Xbox, PlayStatio
 |---|---|---|
 | Wi-Fi | Windows PC games | Run the helper below |
 | Bluetooth | PC, Android, Android TV | None, just pair |
+| This phone | Android games on the same phone | The free Shizuku app |
 
 It does not connect directly to Xbox, PlayStation or Switch consoles.
 
@@ -29,6 +30,15 @@ Traffic is not encrypted, so use it on a network you trust.
 **Standard** has every button. **Shooter** has bigger sticks and a large fire button. **Racing** has analog pedals
 and optional tilt steering (no right stick). **Fighting** has a big D-pad and eight arcade buttons, and **Retro**
 an oversized D-pad and face buttons (no sticks in either).
+
+## Games on this phone
+Creates a virtual Xbox 360 controller that every game on the phone can see. No root, but it needs
+[Shizuku](https://shizuku.rikka.app), started with Wireless debugging (again after each restart).
+Play with see-through touch controls over the game, or with a real controller: PadLink reads it, hides it from games
+and passes it on as the Xbox one. Stop it from the notification or the app.
+
+## Gyro aiming
+Turn the phone to aim, with the right stick or, on a PC, the mouse. It can be limited to while the left trigger is held.
 
 ## Use a real controller through the phone
 Plug a USB-C controller into the phone, or pair a Bluetooth one in Android's settings, then start PadLink as usual.

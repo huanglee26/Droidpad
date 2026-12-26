@@ -20,8 +20,16 @@ android {
             keyPassword "android"
         }
     }
+    externalNativeBuild { ndkBuild { path "src/main/jni/Android.mk" } }
+    packaging { jniLibs { useLegacyPackaging true } }   // the Shizuku helper loads the library from disk
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    // Lets a helper run with shell rights, for the virtual controller on the phone itself.
+    implementation "dev.rikka.shizuku:api:13.1.5"
+    implementation "dev.rikka.shizuku:provider:13.1.5"
 }

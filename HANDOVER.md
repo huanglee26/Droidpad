@@ -8,6 +8,7 @@ For the next AI or developer working on PadLink. Last updated 26 December 2026.
 - A button that shows a full Windows-style keyboard.
 - Layouts tuned for different types of games.
 - Auto-update, and these notes.
+- A virtual Xbox controller for games on the phone itself, and gyro controls.
 - A generic or USB-C controller plugged into the phone, passed on so Xbox-only PC games accept it.
 
 The repo is called Droidpad; the app is still called PadLink. The owner works from a phone, so installable builds
@@ -22,6 +23,8 @@ matter more than source code.
 | Virtual controller, mouse and key injection | Never run on Windows |
 | Bluetooth | **Owner reported it doesn't work in an early build.** Build 3 has a likely fix, not confirmed |
 | Auto-update | Never run on a phone |
+| This phone mode (Shizuku) | Compiles; app side and mapping pass simulated checks. The native uinput code has never run on a phone |
+| Gyro aiming | Maths checked; directions and speed never felt on a phone |
 | Real controller through the phone | Mapping and setup pass simulated checks; never tried with a real controller |
 
 ### The Bluetooth report
@@ -43,7 +46,7 @@ On Windows, `joy.cpl` shows whether the gamepad arrives.
 - **Some phones have no Bluetooth gamepad support at all.** That is up to the maker.
 
 ## Code map
-App code is in `app/src/main/java/io/github/padlink`. Plain Java, no libraries.
+App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the only library.
 
 | File | Job |
 |---|---|
@@ -52,6 +55,10 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java, no libraries.
 | `PadView` | Drawing, touches, touchpad gestures, sticky modifier keys |
 | `PadLayout` | Position of every control, by style and game type. No Android classes |
 | `PadState` | One snapshot of buttons, sticks, mouse totals and keys |
+| `GameService`, `PhoneLink` | This phone mode: overlay, notification, and the app's end of the helper |
+| `PhoneHelper`, `Native`, `jni/padlink.c` | Runs as the shell user through Shizuku: uinput output, `/dev/input` reading |
+| `RawPad` | Raw Linux input to Android's key and axis numbers |
+| `Gyro`, `Motion`, `Tilt` | Sensors to aiming and steering |
 | `ControllerInput` | Reads a controller connected to the phone |
 | `ControllerMap`, `Learner` | Button mapping, and the logic behind `ControllerSetupActivity`. No Android classes |
 | `Link` | Base for connections; also keeps the log |
@@ -65,6 +72,8 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java, no libraries.
 - Mouse movement is sent as running totals, so a lost packet loses nothing. Don't change it to differences.
 - Changing the HID descriptor means every paired device must be unpaired and paired again. Tell the owner.
 - `Link.current` is shared by both screens. `PadActivity` may only close the link it was opened for.
+- `PadState` button bits are also written out in `jni/padlink.c`.
+- `PhoneHelper` and `PhoneLink` talk with hand-written binder messages. Keep the order of fields the same in both.
 - Releases must stay tagged `build-N` with `PadLink.apk` attached, and `versionCode` must equal N. The updater depends on it.
 - Never lower the run number (for example by replacing the workflow file with a new one); phones would stop seeing updates.
 
@@ -85,5 +94,5 @@ works, not that Android behaves that way.
   can type and click on the PC. Encryption would be a worthwhile next step.
 
 ## Ideas not started
-Custom button positions and sizes, switching game type without disconnecting, gyro aiming, a packaged `.exe` helper,
+Custom button positions and sizes, switching game type without disconnecting, vibration in This phone mode, a packaged `.exe` helper,
 Linux helper support.

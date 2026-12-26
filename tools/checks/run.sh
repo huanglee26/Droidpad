@@ -6,6 +6,9 @@ cd "$(dirname "$0")/../.."
 out=build/checks; rm -rf "$out"; mkdir -p "$out/classes" "$out/shots"
 javac -nowarn -encoding UTF-8 -d "$out/classes" \
   $(find tools/checks/stub tools/checks/test app/src/main/java -name '*.java')
+if command -v gcc >/dev/null && [ -n "${JAVA_HOME:-}" ]; then
+  gcc -std=gnu11 -Wall -Wextra -Werror -fsyntax-only -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" app/src/main/jni/padlink.c
+fi
 python3 tools/checks/fake_server.py > "$out/server.log" 2>&1 &
 server=$!
 trap 'kill $server 2>/dev/null || true' EXIT

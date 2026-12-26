@@ -46,7 +46,9 @@ final class PadView extends View {
     // What a multi-finger touch turned out to be; it can't change until the fingers lift.
     private static final int UNDECIDED = 0, SCROLL = 1, PAN = 2, ZOOM = 3, DONE = 4;
     private int gesture, chordMods, chordKey, tapClick;
-    private float sumX, sumY, sumSpread, tilt;
+    private float sumX, sumY, sumSpread, tilt, aimX, aimY;
+    private boolean aimOnly;
+    private Runnable onHide;
     private long touchedAt, tappedAt = -1000;
     private final Runnable endClick = () -> { tapClick = 0; recompute(); };
     private final Runnable startDrag = () -> { dragging = true; recompute(); };
@@ -80,6 +82,7 @@ final class PadView extends View {
         int view = layout == null || layout == padLayout ? PadLayout.TO_PAD
                 : layout == keyLayout ? PadLayout.TO_KEYBOARD : PadLayout.TO_TOUCH;
         padLayout = new PadLayout(style, game, w, h, mouse);
+        if (onHide != null) padLayout.addHideButton();
         keyLayout = new PadLayout(PadLayout.KEYBOARD, 0, w, h, mouse);
         touchLayout = new PadLayout(PadLayout.TOUCH, 0, w, h, mouse);
         layout = view == PadLayout.TO_PAD ? padLayout : view == PadLayout.TO_KEYBOARD ? keyLayout : touchLayout;
@@ -90,9 +93,32 @@ final class PadView extends View {
 
     void show(int view) {
         releaseAll();
+        if (view == PadLayout.TO_HIDE) { if (onHide != null) onHide.run(); return; }
         layout = view == PadLayout.TO_PAD ? padLayout : view == PadLayout.TO_KEYBOARD ? keyLayout : touchLayout;
         invalidate();
     }
+
+    /** Gyro aiming on the right stick, added to whatever the thumb does. */
+    void setAim(float x, float y) {
+        if (x == aimX && y == aimY) return;
+        aimX = x; aimY = y;
+        recompute();
+    }
+
+    void setAimOnly(boolean on) { aimOnly = on; }
+
+    /** Gyro aiming with the mouse. Right and down are positive. */
+    void moveMouse(float dx, float dy) {
+        if (aimOnly && state.lt <= 60) return;
+        restX += dx; restY += dy;
+        int x = (int) restX, y = (int) restY;
+        if (x == 0 && y == 0) return;
+        restX -= x; restY -= y; state.mx += x; state.my += y;
+        recompute();
+    }
+
+    /** See-through controls to draw over a game, with a button to hide them. */
+    void setOverlay(Runnable hide) { onHide = hide; }
 
     /** Input from a real controller; it works together with the touch controls. */
     void setController(PadState s) {
@@ -310,6 +336,10 @@ final class PadView extends View {
         state.rx = outside.rx; state.ry = outside.ry;
         if (padPressed) state.buttons |= PadState.EXTRA;
         for (int i = 0; i < MAX; i++) if (held[i] != null) apply(held[i], px[i], py[i]);
+        if ((aimX != 0 || aimY != 0) && (!aimOnly || state.lt > 60)) {
+            float x = state.rx / 32767f + aimX, y = state.ry / 32767f + aimY, far = Math.max(1, (float) Math.hypot(x, y));
+            state.rx = Math.round(x / far * 32767); state.ry = Math.round(y / far * 32767);
+        }
         if (fingers != shownFingers) { shownFingers = fingers; invalidate(); }
         if (state.same(before)) return;
         boolean redraw = !state.sameController(before) || !state.sameKeys(before) || state.mouse != before.mouse;
@@ -381,7 +411,7 @@ final class PadView extends View {
     }
 
     @Override protected void onDraw(Canvas c) {
-        c.drawColor(BG);
+        if (onHide == null) c.drawColor(BG);
         if (layout == null) return;
         for (PadLayout.Item i : layout.items) {
             if (i.kind == PadLayout.DPAD) drawDpad(c, i);
@@ -562,6 +592,9 @@ final class PadView extends View {
                 line(ink, 0.8f);
                 for (int k = -1; k <= 1; k++) c.drawLine(x + k * s * 0.7f, y - s * 0.3f, x + k * s * 0.7f + 0.1f, y - s * 0.3f, paint);
                 c.drawLine(x - s * 0.55f, y + s * 0.35f, x + s * 0.55f, y + s * 0.35f, paint); break;
+            case "hide":
+                c.drawLine(x - s, y - s * 0.4f, x, y + s * 0.5f, paint);
+                c.drawLine(x, y + s * 0.5f, x + s, y - s * 0.4f, paint); break;
             case "home":
                 poly(c, x, y - s * 1.1f, x + s, y - s * 0.1f, x + s, y + s, x - s, y + s, x - s, y - s * 0.1f); break;
             default:
@@ -581,7 +614,11 @@ final class PadView extends View {
         c.drawPath(path, paint);
     }
 
-    private void fill(int color) { paint.setStyle(Paint.Style.FILL); paint.setColor(color); }
+    private void fill(int color) {
+        paint.setStyle(Paint.Style.FILL);
+        // Dark and mostly solid, so labels stay readable over any game.
+        paint.setColor(onHide != null && color == FILL ? color & 0xFFFFFF | 0xB8000000 : color);
+    }
 
     private void line(int color, float width) {
         paint.setStyle(Paint.Style.STROKE); paint.setColor(color);

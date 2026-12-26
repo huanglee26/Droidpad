@@ -1,0 +1,1 @@
+package android.os; public class Binder implements IBinder { protected boolean onTransact(int c,Parcel d,Parcel r,int f) throws RemoteException {return false;} public final boolean transact(int c,Parcel d,Parcel r,int f) throws RemoteException { d.pos=0; boolean b=onTransact(c,d,r,f); if(r!=null) r.pos=0; return b; } public void linkToDeath(DeathRecipient d,int f){} }

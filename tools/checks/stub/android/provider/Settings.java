@@ -1,1 +1,1 @@
-package android.provider; public class Settings { public static final String ACTION_MANAGE_UNKNOWN_APP_SOURCES="u"; }
+package android.provider; public class Settings { public static final String ACTION_MANAGE_UNKNOWN_APP_SOURCES="u",ACTION_MANAGE_OVERLAY_PERMISSION="o"; public static boolean canDrawOverlays(android.content.Context c){return true;} }

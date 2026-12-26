@@ -15,8 +15,10 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.InputDevice;
@@ -29,10 +31,11 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import rikka.shizuku.Shizuku;
 
 /** Setup: pick a layout, pick a connection, start. */
 public class MainActivity extends Activity {
-    private static final int ASK_PERMISSION = 1, ASK_ENABLE = 2, ASK_VISIBLE = 3;
+    private static final int ASK_PERMISSION = 1, ASK_ENABLE = 2, ASK_VISIBLE = 3, ASK_SHIZUKU = 4, ASK_NOTIFY = 5;
     private static final int INK = Color.parseColor("#F4F6FA"), SOFT = Color.parseColor("#B9C2D3");
     private static final int CARD = Color.parseColor("#262C38"), EDGE = Color.parseColor("#59647A");
     private static final int ACCENT = Color.parseColor("#F2B84B"), DARK = Color.parseColor("#12151C");
@@ -46,13 +49,17 @@ public class MainActivity extends Activity {
             "Extra-large D-pad and buttons for 2D and classic games. No sticks."};
 
     private SharedPreferences prefs;
-    private final TextView[] layouts = new TextView[3], links = new TextView[2], games = new TextView[5];
-    private int layout, link, game;
+    private final TextView[] layouts = new TextView[3], links = new TextView[3], games = new TextView[5],
+            gyros = new TextView[3], speeds = new TextView[3];
+    private int layout, link, game, gyro, gyroSpeed;
+    private CheckBox overlay, aimOnly;
+    private TextView start, gyroHelp, speedTitle;
+    private LinearLayout speedRow;
     private CheckBox tilt;
     private TextView gameHelp, update, updateNote;
     private Updater updater;
     private Updater.Release newest;
-    private boolean askedByHand;
+    private boolean askedByHand, askedNotify;
     private EditText host, pin;
     private LinearLayout wifiBox;
     private TextView help, message, find, controllers;
@@ -63,6 +70,8 @@ public class MainActivity extends Activity {
         layout = prefs.getInt("layout", 0);
         link = prefs.getInt("link", 0);
         game = prefs.getInt("game", 0);
+        gyro = prefs.getInt("gyro", 0);
+        gyroSpeed = prefs.getInt("gyroSpeed", 1);
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -92,7 +101,7 @@ public class MainActivity extends Activity {
         tilt = option("Tilt the phone to steer", "tilt", false);
         page.addView(tilt);
         page.addView(heading("Connect with"));
-        page.addView(choices(links, 0, new String[]{"Wi-Fi", "Bluetooth"}, i -> { link = i; refresh(); }));
+        page.addView(choices(links, 0, new String[]{"Wi-Fi", "Bluetooth", "This phone"}, i -> { link = i; refresh(); }));
         help = label("", 14, SOFT, false);
         page.addView(help, below(10));
 
@@ -108,6 +117,19 @@ public class MainActivity extends Activity {
         wifiBox.addView(host, below(10));
         wifiBox.addView(pin, below(10));
         page.addView(wifiBox);
+        overlay = option("Touch controls over games", "overlay", true);
+        page.addView(overlay);
+
+        page.addView(heading("Gyro aiming"));
+        page.addView(choices(gyros, 0, new String[]{"Off", "Right stick", "Mouse"}, i -> { gyro = i; refresh(); }));
+        gyroHelp = label("", 14, SOFT, false);
+        page.addView(gyroHelp, below(10));
+        speedTitle = label("Sensitivity", 14, INK, true);
+        page.addView(speedTitle, below(12));
+        speedRow = choices(speeds, 0, new String[]{"Low", "Medium", "High"}, i -> { gyroSpeed = i; refresh(); });
+        page.addView(speedRow, below(8));
+        aimOnly = option("Only while the left trigger is held", "aimOnly", false);
+        page.addView(aimOnly);
 
         page.addView(heading("Controller connected to this phone"));
         controllers = label("", 14, SOFT, false);
@@ -131,7 +153,7 @@ public class MainActivity extends Activity {
 
         message = label("", 15, WARN, false);
         page.addView(message, below(12));
-        TextView start = button("Start controller", ACCENT, DARK);
+        start = button("Start controller", ACCENT, DARK);
         start.setOnClickListener(v -> start());
         page.addView(start, below(8));
 
@@ -146,6 +168,7 @@ public class MainActivity extends Activity {
 
         setContentView(scroll);
         refresh();
+        Shizuku.addRequestPermissionResultListener(shizukuAnswer);
         updater = new Updater(this, updates);
         if (prefs.getBoolean("updates", true)) updater.check();
     }
@@ -157,17 +180,33 @@ public class MainActivity extends Activity {
         gameHelp.setText(GAME_HELP[game]);
         tilt.setVisibility(game == PadLayout.RACING ? View.VISIBLE : View.GONE);
         wifiBox.setVisibility(link == 0 ? View.VISIBLE : View.GONE);
-        help.setText(link == 0
+        overlay.setVisibility(link == 2 ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < gyros.length; i++) mark(gyros[i], i == gyro);
+        for (int i = 0; i < speeds.length; i++) mark(speeds[i], i == gyroSpeed);
+        int more = gyro == Gyro.OFF ? View.GONE : View.VISIBLE;
+        speedTitle.setVisibility(more);
+        speedRow.setVisibility(more);
+        aimOnly.setVisibility(more);
+        gyroHelp.setText(!Motion.hasGyro(this) ? "This phone has no gyroscope, so this won't do anything."
+                : gyro == Gyro.OFF ? "Turn and tilt the phone to aim."
+                : gyro == Gyro.STICK ? "Turning the phone moves the right stick. Works in every game with a controller."
+                : link == 2 ? "The mouse only exists on a PC, so this mode uses the right stick instead."
+                : "Turning the phone moves the mouse. Most precise, for games that accept mouse and controller together.");
+        help.setText(link == 2
+                ? "Games on this phone see an Xbox 360 controller, from touch controls or a real one. Needs the free Shizuku app, no root."
+                : link == 0
                 ? "For Windows PCs. Run padlink_server.py on the PC first, on the same network."
                 : "For PCs, Android phones and Android TV. If the two were paired before, unpair on both first, then choose Pair a new device.");
         showControllers();
         message.setText("");
-        prefs.edit().putInt("layout", layout).putInt("link", link).putInt("game", game).apply();
+        showRunning(link == 2 && GameService.running);
+        prefs.edit().putInt("layout", layout).putInt("link", link).putInt("game", game).putInt("gyro", gyro).putInt("gyroSpeed", gyroSpeed).apply();
     }
 
     @Override protected void onResume() {
         super.onResume();
         showControllers();
+        showRunning(link == 2 && GameService.running);
     }
 
     @Override public void onWindowFocusChanged(boolean focus) {
@@ -182,12 +221,14 @@ public class MainActivity extends Activity {
                 ? "None found. Plug in a USB-C controller, or pair one in Android's Bluetooth settings."
                 : names + ". Its buttons work as soon as you start.")
                 + (link == 0 ? " For games that only accept Xbox controllers, choose the Xbox layout."
+                : link == 2 ? " It is hidden from games while PadLink runs, so they only see the Xbox one."
                 : " In Bluetooth mode only a USB-C controller works. Use Wi-Fi mode for a Bluetooth one."));
     }
 
     @Override protected void onDestroy() {
         super.onDestroy();
         if (updater != null) updater.close();
+        Shizuku.removeRequestPermissionResultListener(shizukuAnswer);
     }
 
     private final Updater.Listener updates = new Updater.Listener() {
@@ -252,12 +293,63 @@ public class MainActivity extends Activity {
     private void start() {
         message.setText("");
         if (link == 1) { startBluetooth(); return; }
+        if (link == 2) { startPhone(); return; }
         String h = host.getText().toString().trim(), p = pin.getText().toString().trim();
         if (h.isEmpty()) { message.setText("Tap Find my PC, or type the PC's address."); return; }
         if (!p.matches("\\d{6}")) { message.setText("Enter the 6-digit PIN shown on the PC."); return; }
         prefs.edit().putString("host", h).putString("pin", p).apply();
         open(new WifiLink(h, Integer.parseInt(p), layout == PadLayout.PLAYSTATION));
     }
+
+    /** Asks for each thing the phone mode needs, one at a time; the user taps Start again after each. */
+    private void startPhone() {
+        message.setText("");
+        message.setTextColor(WARN);
+        if (GameService.running) {
+            stopService(new Intent(this, GameService.class));
+            showRunning(false);
+            return;
+        }
+        if (!Shizuku.pingBinder() || Shizuku.isPreV11()) {
+            new AlertDialog.Builder(this).setTitle("Shizuku is needed")
+                    .setMessage("Android only lets a system helper create a controller. Shizuku provides one without root.\n\n"
+                            + "1. Install Shizuku and open it.\n"
+                            + "2. Follow its steps to start it with Wireless debugging.\n"
+                            + "3. Come back and tap Start.\n\n"
+                            + "Shizuku must be started again after the phone restarts.")
+                    .setPositiveButton("Get Shizuku", (d, i) -> startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://shizuku.rikka.app/download/"))))
+                    .setNegativeButton("Close", null).show();
+            return;
+        }
+        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            if (Shizuku.shouldShowRequestPermissionRationale()) message.setText("Open Shizuku and allow PadLink there.");
+            else Shizuku.requestPermission(ASK_SHIZUKU);
+            return;
+        }
+        if (prefs.getBoolean("overlay", true) && !Settings.canDrawOverlays(this)) {
+            message.setText("Allow PadLink to appear on top, then tap Start again.");
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 33 && denied(Manifest.permission.POST_NOTIFICATIONS) && !askedNotify) {
+            askedNotify = true;   // only for the Stop button in the notification, so carry on either way
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFY);
+            return;
+        }
+        startForegroundService(new Intent(this, GameService.class));
+        showRunning(true);
+    }
+
+    private void showRunning(boolean on) {
+        start.setText(on ? "Stop controller" : "Start controller");
+        if (on) message.setText("On. Open your game now.");
+        message.setTextColor(on ? Color.parseColor("#7BE0A0") : WARN);
+    }
+
+    private final Shizuku.OnRequestPermissionResultListener shizukuAnswer = (code, result) -> {
+        if (code == ASK_SHIZUKU && result == PackageManager.PERMISSION_GRANTED) startPhone();
+    };
 
     private BluetoothAdapter adapter() {
         BluetoothManager m = (BluetoothManager) getSystemService(BLUETOOTH_SERVICE);
@@ -300,6 +392,7 @@ public class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
         super.onRequestPermissionsResult(code, names, results);
+        if (code == ASK_NOTIFY) { startPhone(); return; }
         if (code != ASK_PERMISSION || results.length == 0) return;
         for (int r : results) if (r != PackageManager.PERMISSION_GRANTED) {
             message.setText("Allow Nearby devices for PadLink in Settings to use Bluetooth.");
