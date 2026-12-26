@@ -1,0 +1,83 @@
+# Handover notes
+
+For the next AI or developer working on PadLink. Last updated 26 December 2026.
+
+## What the owner wants
+- An Android app that works as an Xbox, PlayStation or Switch style controller over Bluetooth or Wi-Fi.
+- The touchpad also works as a mouse, with gestures.
+- A button that shows a full Windows-style keyboard.
+- Layouts tuned for different types of games.
+- Auto-update, and these notes.
+
+The repo is called Droidpad; the app is still called PadLink. The owner works from a phone, so installable builds
+matter more than source code.
+
+## State
+| Part | State |
+|---|---|
+| Android build | Works on GitHub Actions |
+| Touch, layouts, gestures, keyboard | Pass simulated checks on 8 screen sizes; feel not confirmed on a phone |
+| Wi-Fi | App code tested against the real helper, printing mode only; never run on Windows |
+| Virtual controller, mouse and key injection | Never run on Windows |
+| Bluetooth | **Owner reported it doesn't work in an early build.** Build 3 has a likely fix, not confirmed |
+| Auto-update | Never run on a phone |
+
+### The Bluetooth report
+The report was only "Bluetooth controller doesnt work": no phone model, target device or error. Build 3 changed:
+- `PadService`, a foreground service. Android drops the gamepad role when the app isn't in front, and a pairing pop-up is enough.
+- The phone calls `connect()` after pairing, and retries.
+- A new session no longer collides with one that is still closing.
+
+If it still fails, ask for the text from **Connection details** in the app, plus phone model and target device.
+Computers remember what a phone could do when it was first paired, so unpair on both sides before each test.
+On Windows, `joy.cpl` shows whether the gamepad arrives.
+
+## Limits to know
+- **No direct link to consoles.** Switch firmware 12 and later needs a rooted phone (see the JoyCon Droid docs).
+  Xbox and PlayStation are believed to need licensed hardware; this wasn't tested.
+- **Bluetooth is a generic gamepad.** Games that only accept Xbox controllers need Steam Input, or Wi-Fi mode.
+- **Some phones have no Bluetooth gamepad support at all.** That is up to the maker.
+
+## Code map
+App code is in `app/src/main/java/io/github/padlink`. Plain Java, no libraries.
+
+| File | Job |
+|---|---|
+| `MainActivity` | Setup screen, permissions, update banner, connection log |
+| `PadActivity` | Full-screen controller, tilt steering, vibration |
+| `PadView` | Drawing, touches, touchpad gestures, sticky modifier keys |
+| `PadLayout` | Position of every control, by style and game type. No Android classes |
+| `PadState` | One snapshot of buttons, sticks, mouse totals and keys |
+| `Link` | Base for connections; also keeps the log |
+| `BluetoothLink`, `HidReport` | Bluetooth HID: report 1 gamepad, 2 mouse, 3 keyboard |
+| `WifiLink`, `Proto` | UDP to the PC, port 47820 |
+| `Updater` | Finds and installs newer GitHub releases |
+| `server/padlink_server.py` | Windows helper: ViGEm controller, SendInput mouse and keys |
+
+## Rules that are easy to break
+- `Proto.java` and `padlink_server.py` must match. When the packet changes, raise the version in **both**.
+- Mouse movement is sent as running totals, so a lost packet loses nothing. Don't change it to differences.
+- Changing the HID descriptor means every paired device must be unpaired and paired again. Tell the owner.
+- `Link.current` is shared by both screens. `PadActivity` may only close the link it was opened for.
+- Releases must stay tagged `build-N` with `PadLink.apk` attached, and `versionCode` must equal N. The updater depends on it.
+- Never lower the run number (for example by replacing the workflow file with a new one); phones would stop seeing updates.
+
+## Check, then release
+1. Run `tools/checks/run.sh`. It compiles the real app code against stand-in Android classes, presses every control on
+   every layout, simulates Bluetooth pairing, and runs Wi-Fi against the real helper.
+2. Look at the screenshots in `build/checks/shots`.
+3. Push to `main`. GitHub runs the same checks, builds the APK and publishes a release. Phones then offer it as an update.
+
+Every push to `main` reaches the owner's phone, so use a branch for unfinished work.
+A new Android API call needs a matching stub in `tools/checks/stub`. The stubs prove that code compiles and that logic
+works, not that Android behaves that way.
+
+## Security
+- `app/test.keystore` is public, so its signature proves nothing. Updates are only as safe as write access to this repo.
+  Before wider release, move to a private key in GitHub secrets. Everyone must then reinstall once.
+- Wi-Fi traffic isn't encrypted. The 6-digit PIN stops casual use, not someone recording the network, and the helper
+  can type and click on the PC. Encryption would be a worthwhile next step.
+
+## Ideas not started
+Custom button positions and sizes, switching game type without disconnecting, gyro aiming, a packaged `.exe` helper,
+Linux helper support.

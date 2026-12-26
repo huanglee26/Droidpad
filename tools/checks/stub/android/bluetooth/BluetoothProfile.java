@@ -1,0 +1,1 @@
+package android.bluetooth; public interface BluetoothProfile { int HID_DEVICE=19,STATE_CONNECTED=2,STATE_DISCONNECTED=0; interface ServiceListener{void onServiceConnected(int p,BluetoothProfile x);void onServiceDisconnected(int p);} }

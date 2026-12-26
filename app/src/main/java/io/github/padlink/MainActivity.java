@@ -48,7 +48,10 @@ public class MainActivity extends Activity {
     private final TextView[] layouts = new TextView[3], links = new TextView[2], games = new TextView[5];
     private int layout, link, game;
     private CheckBox tilt;
-    private TextView gameHelp;
+    private TextView gameHelp, update, updateNote;
+    private Updater updater;
+    private Updater.Release newest;
+    private boolean askedByHand;
     private EditText host, pin;
     private LinearLayout wifiBox;
     private TextView help, message, find;
@@ -69,6 +72,14 @@ public class MainActivity extends Activity {
 
         page.addView(label("PadLink", 28, INK, true));
         page.addView(label("Your phone as a game controller", 15, SOFT, false));
+
+        update = button("", ACCENT, DARK);
+        update.setVisibility(View.GONE);
+        update.setOnClickListener(v -> { if (newest != null) updater.install(newest); });
+        page.addView(update, below(16));
+        updateNote = label("", 14, SOFT, false);
+        updateNote.setVisibility(View.GONE);
+        page.addView(updateNote, below(8));
 
         page.addView(heading("Layout"));
         page.addView(choices(layouts, 0, new String[]{"Xbox", "PlayStation", "Switch"}, i -> { layout = i; refresh(); }));
@@ -120,8 +131,15 @@ public class MainActivity extends Activity {
         details.setOnClickListener(v -> showDetails());
         page.addView(details, below(12));
 
+        page.addView(option("Check for updates when the app opens", "updates", true), below(12));
+        TextView check = button("Check for updates (this is build " + Updater.build(this) + ")", CARD, INK);
+        check.setOnClickListener(v -> { askedByHand = true; note("Checking…"); updater.check(); scroll.smoothScrollTo(0, 0); });
+        page.addView(check, below(8));
+
         setContentView(scroll);
         refresh();
+        updater = new Updater(this, updates);
+        if (prefs.getBoolean("updates", true)) updater.check();
     }
 
     private void refresh() {
@@ -136,6 +154,34 @@ public class MainActivity extends Activity {
                 : "For PCs, Android phones and Android TV. If the two were paired before, unpair on both first, then choose Pair a new device.");
         message.setText("");
         prefs.edit().putInt("layout", layout).putInt("link", link).putInt("game", game).apply();
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        if (updater != null) updater.close();
+    }
+
+    private final Updater.Listener updates = new Updater.Listener() {
+        @Override public void onFound(Updater.Release r) {
+            newest = r;
+            update.setVisibility(r == null ? View.GONE : View.VISIBLE);
+            if (r != null) {
+                update.setText("Update to build " + r.build);
+                note("PadLink closes to finish the update. Then open it again.");
+            } else note(askedByHand ? "You have the newest build." : "");
+            askedByHand = false;
+        }
+        @Override public void onProgress(String text) { note(text); }
+        @Override public void onProblem(String text) {
+            // Being offline when the app opens isn't worth a message.
+            if (newest != null || askedByHand) note(text);
+            askedByHand = false;
+        }
+    };
+
+    private void note(String text) {
+        updateNote.setText(text);
+        updateNote.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     /** Plain log the user can copy when something doesn't connect. */

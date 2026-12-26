@@ -1,0 +1,1 @@
+package android.bluetooth; public class BluetoothDevice { public static final String ACTION_BOND_STATE_CHANGED="",EXTRA_DEVICE="d",EXTRA_BOND_STATE="s"; public static final int BOND_BONDED=12,BOND_BONDING=11; public String getName(){return "PC";} public String getAddress(){return "";} }

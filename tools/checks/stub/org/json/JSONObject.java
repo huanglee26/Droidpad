@@ -1,0 +1,1 @@
+package org.json; public class JSONObject { public JSONObject(String s) throws JSONException {} public String getString(String k) throws JSONException {return "";} public String optString(String k,String d){return d;} public int getInt(String k) throws JSONException {return 0;} public JSONArray getJSONArray(String k) throws JSONException {return null;} }

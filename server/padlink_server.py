@@ -215,6 +215,8 @@ class Server:
             data, addr = self.sock.recvfrom(256)
             if len(data) >= 4 and data[:3] == HEAD:
                 self.handle(data[3], data[4:], addr)
+            elif len(data) >= 4 and data[:2] == HEAD[:2]:
+                self.send(addr, ACK)  # another version: the phone shows what to do
         except (socket.timeout, ConnectionResetError):
             pass
         while not self.rumbles.empty():

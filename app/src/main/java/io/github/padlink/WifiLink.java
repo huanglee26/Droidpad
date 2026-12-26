@@ -88,6 +88,7 @@ final class WifiLink extends Link {
         if (refused == Proto.BAD_PIN) report(Status.ERROR, "Wrong PIN");
         else if (refused == Proto.FULL) report(Status.ERROR, "PC already has 4 controllers");
         else if (refused == Proto.NO_DRIVER) report(Status.ERROR, "PC can't create a controller");
+        else if (refused == Proto.OTHER_VERSION) report(Status.ERROR, "Get the newest padlink_server.py for your PC");
         else if (lastReply != 0 && ms(now - lastReply) < 1500)
             report(Status.CONNECTED, "Wi-Fi  " + Math.max(1, Math.round(ping)) + " ms");
         else if (lastReply != 0) report(Status.WAITING, "Reconnecting…");
@@ -101,6 +102,7 @@ final class WifiLink extends Link {
                 DatagramPacket p = new DatagramPacket(buf, buf.length);
                 socket.receive(p);
                 ByteBuffer b = Proto.read(buf, p.getLength());
+                if (Proto.otherVersion(buf, p.getLength())) refused = Proto.OTHER_VERSION;
                 if (b == null) continue;
                 int type = b.get();
                 if (type == Proto.ACK && b.remaining() >= 5) {

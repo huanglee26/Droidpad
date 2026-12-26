@@ -1,0 +1,1 @@
+package android.widget; public class ScrollView extends android.view.ViewGroup { public ScrollView(android.content.Context c){super(c);} public final void smoothScrollTo(int x,int y){} public void setFillViewport(boolean b){} }

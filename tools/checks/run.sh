@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Compiles the app against stand-in Android classes and runs every check. Needs JDK 17+ and Python 3.
+# Screenshots of every layout land in build/checks/shots. Exits with an error if a check fails.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+out=build/checks; rm -rf "$out"; mkdir -p "$out/classes" "$out/shots"
+javac -nowarn -encoding UTF-8 -d "$out/classes" \
+  $(find tools/checks/stub tools/checks/test app/src/main/java -name '*.java')
+python3 tools/checks/fake_server.py > "$out/server.log" 2>&1 &
+server=$!
+trap 'kill $server 2>/dev/null || true' EXIT
+sleep 1
+java -Djava.awt.headless=true -Dshots="$out/shots" -cp "$out/classes" io.github.padlink.T 654321
+grep -q "Mouse move 40,-25" "$out/server.log" && grep -q "Key 04 scan 1E down" "$out/server.log"
+echo "All checks passed"

@@ -1,0 +1,1 @@
+package io.github.padlink; public class R { public static class drawable { public static final int ic_pad=1; } }

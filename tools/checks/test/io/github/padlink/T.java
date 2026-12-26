@@ -1,0 +1,97 @@
+package io.github.padlink;
+import java.awt.image.BufferedImage; import java.util.*; import android.view.MotionEvent;
+/** Runs the real app code against the stand-in Android classes in ../stub. See HANDOVER.md. */
+public class T {
+ static int fails=0; static void ok(boolean b,String m){ if(!b){fails++;System.out.println("FAIL "+m);} }
+ static MotionEvent ev(int a,int i,float... xy){ MotionEvent e=new MotionEvent(); e.a=a;e.i=i;int n=xy.length/2;e.id=new int[n];e.x=new float[n];e.y=new float[n];for(int k=0;k<n;k++){e.id[k]=k;e.x[k]=xy[2*k];e.y[k]=xy[2*k+1];}return e;}
+ static PadLayout.Item k(PadLayout K,int code){return K.items.stream().filter(z->z.kind==PadLayout.KEY&&z.mask==code).findFirst().get();}
+ static void d(PadView v,PadLayout.Item i){v.onTouchEvent(ev(0,0,i.x,i.y));} static void u(PadView v,PadLayout.Item i){v.onTouchEvent(ev(1,0,i.x,i.y));}
+ static void keys(PadLayout L,PadView v,PadState g,int[] s,String nm,String w) throws Exception { PadLayout K=new PadLayout(PadLayout.KEYBOARD,0,s[0],s[1],true);
+  var tg=L.items.stream().filter(z->z.kind==PadLayout.TOGGLE).findFirst().get(); d(v,tg);u(v,tg); ok(!v.controllerShown(),w+" opens");
+  for(var i:K.items) if(i.kind==PadLayout.KEY){ d(v,i); ok(i.mask>=0xE0?g.mods==1<<(i.mask-0xE0)&&g.keys==0:g.keys==i.mask&&g.mods==0,w+" key "+i.label); u(v,i); ok(g.keys==0,"up"); if(g.mods!=0){ok(i.mask>=0xE0&&i.mask!=0xE3,"latch "+i.label);d(v,i);u(v,i);} ok(g.mods==0,w+" unlatch "+i.label);}
+  var sh=k(K,0xE1);var a=k(K,4);var win=k(K,0xE3);var dd=k(K,7);
+  d(v,sh);u(v,sh);d(v,a);ok(g.mods==2&&g.keys==4,"shift+a");u(v,a);ok(g.mods==0&&g.keys==0,"shift freed");
+  v.onTouchEvent(ev(0,0,win.x,win.y));v.onTouchEvent(ev(5,1,win.x,win.y,dd.x,dd.y));ok(g.mods==8&&g.keys==7,"win+d");v.onTouchEvent(ev(6,1,win.x,win.y,dd.x,dd.y));v.onTouchEvent(ev(1,0,win.x,win.y));ok(g.mods==0&&g.keys==0,"win+d end");
+  v.onTouchEvent(ev(0,0,sh.x,sh.y));v.onTouchEvent(ev(5,1,sh.x,sh.y,a.x,a.y));v.onTouchEvent(ev(6,1,sh.x,sh.y,a.x,a.y));ok(g.mods==2,"shift still held");v.onTouchEvent(ev(1,0,sh.x,sh.y));ok(g.mods==0,"held shift must not latch");
+  mouse(K,v,g,3,w+" kb"); gest(K,v,g,w+" kb");
+  PadLayout O=new PadLayout(PadLayout.TOUCH,0,s[0],s[1],true); var to=K.items.stream().filter(z->z.kind==PadLayout.TOGGLE&&z.mask==2).findFirst().get(); d(v,to);u(v,to); mouse(O,v,g,4,w+" full"); gest(O,v,g,w+" full");
+  for(var i:O.items) if(i.kind==PadLayout.CLICK){d(v,i);ok(g.mouse==i.mask,w+" click "+i.label);u(v,i);ok(g.mouse==0,w+" unclick");}
+  if(nm.equals("xbox")&&s[0]==2400) shot(v,s,"touch2400");
+  var bk=O.items.stream().filter(z->z.kind==PadLayout.TOGGLE&&z.mask==1).findFirst().get(); d(v,bk);u(v,bk);
+  if(nm.equals("xbox")&&(s[0]==2400||s[0]==1280||s[0]==2048)){d(v,sh);u(v,sh);d(v,a);v.setStatus(Link.Status.CONNECTED,"Bluetooth  LIVING ROOM PC");BufferedImage im=new BufferedImage(s[0],s[1],1);var q=im.createGraphics();q.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,java.awt.RenderingHints.VALUE_ANTIALIAS_ON);v.onDraw(new android.graphics.Canvas(q));javax.imageio.ImageIO.write(im,"png",new java.io.File(System.getProperty("shots")+"/kb"+s[0]+".png"));u(v,a);}
+  var c=K.items.stream().filter(z->z.kind==PadLayout.TOGGLE&&z.mask==0).findFirst().get(); d(v,a);d(v,c);u(v,c); ok(v.controllerShown()&&g.keys==0&&g.mods==0,w+" closes");
+ }
+ static void shot(PadView v,int[] s,String f) throws Exception{BufferedImage im=new BufferedImage(s[0],s[1],1);var q=im.createGraphics();q.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,java.awt.RenderingHints.VALUE_ANTIALIAS_ON);v.onDraw(new android.graphics.Canvas(q));javax.imageio.ImageIO.write(im,"png",new java.io.File(System.getProperty("shots")+"/"+f+".png"));}
+ static float[] at(float x,float y,int n,float gap){float[] r=new float[2*n];for(int i=0;i<n;i++){r[2*i]=x+i*gap;r[2*i+1]=y;}return r;}
+ static void fing(PadView v,float x,float y,int n,float gap,boolean down){ for(int i=down?0:n-1;down?i<n:i>=0;i+=down?1:-1){ if(down) v.onTouchEvent(ev(i==0?0:5,i,at(x,y,i+1,gap))); else v.onTouchEvent(ev(i==0?1:6,i,at(x,y,i+1,gap))); } }
+ static void gest(PadLayout L,PadView v,PadState g,String w){ var p=L.items.stream().filter(z->z.kind==PadLayout.TOUCHPAD).findFirst().get(); float u=L.unit,x=p.x-9*u,y=p.y; adv(5000);
+  int[][] sw={{3,0,-1,8,0x2B},{3,0,1,8,7},{3,1,0,4,0x2B},{3,-1,0,6,0x2B},{4,-1,0,9,0x4F},{4,1,0,9,0x50}};
+  for(int[] t:sw){ int a=g.mx,b=g.my,c=g.wheel,e=g.pan; fing(v,x,y,t[0],6*u,true); for(int k=1;k<=8;k++) v.onTouchEvent(ev(2,0,at(x+k*u*t[1],y+k*u*t[2],t[0],6*u)));
+   ok(g.mods==t[3]&&g.keys==t[4],w+" swipe "+t[0]+t[1]+t[2]+" "+g.mods+"/"+g.keys); v.runQ(); ok(g.mods==0&&g.keys==0,w+" swipe end"); for(int k=9;k<=12;k++) v.onTouchEvent(ev(2,0,at(x+k*u*t[1],y+k*u*t[2],t[0],6*u))); ok(g.keys==0,"one shot"); fing(v,x,y,t[0],6*u,false); v.runQ(); ok(g.mouse==0&&g.mods==0&&g.mx==a&&g.my==b&&g.wheel==c&&g.pan==e,w+" swipe clean"); adv(5000);}
+  fing(v,x,y,3,6*u,true);adv(80);fing(v,x,y,3,6*u,false);ok(g.mouse==4,w+" middle "+g.mouse);v.runQ();ok(g.mouse==0,"middle end");adv(5000);
+  int z=g.wheel,q=g.pan;fing(v,x,y,2,8*u,true);for(int k=1;k<=10;k++)v.onTouchEvent(ev(2,0,x-k*u*.5f,y,x+8*u+k*u*.5f,y));ok(g.mods==1&&g.wheel-z>=120&&g.pan==q,w+" pinch "+g.mods+" "+(g.wheel-z));fing(v,x,y,2,8*u,false);ok(g.mods==1,"ctrl lingers");v.runQ();ok(g.mods==0&&g.mouse==0,w+" pinch end");adv(5000);
+  z=g.wheel;q=g.pan;fing(v,x,y,2,8*u,true);for(int k=1;k<=8;k++)v.onTouchEvent(ev(2,0,at(x-k*u,y,2,8*u)));ok(g.pan-q>=120&&g.wheel==z&&g.mods==0,w+" pan "+(g.pan-q));fing(v,x,y,2,8*u,false);v.runQ();adv(5000);
+ }
+ static String S(Link l){String[] o={""};l.setListener(new Link.Listener(){public void onStatus(Link.Status s,String t){o[0]=s+" "+t;}public void onRumble(int s){}});l.setListener(null);return o[0];}
+ static void bt(){ var H=android.os.Handler.class; android.os.Handler.q.clear();
+  var ad=new android.bluetooth.BluetoothAdapter();var hid=new android.bluetooth.BluetoothHidDevice();var pc=new android.bluetooth.BluetoothDevice(); var ctx=new android.content.Context();
+  var l=new BluetoothLink(ctx,ad,null,true); Link.replace(l); ok(android.content.Context.svc==1,"service"); hid.refuse=2; ad.l.onServiceConnected(19,hid); l.resume(); 
+  for(int i=0;i<4&&hid.regs==0;i++)android.os.Handler.run(); ok(hid.regs==1,"one registration "+hid.regs); android.os.Handler.run(); ok(hid.regs==1,"still one "+hid.regs);
+  hid.cb.onAppStatusChanged(pc,true); ok(S(l).startsWith("WAITING Ready")&&hid.connects==0,"ready "+S(l));
+  var in=new android.content.Intent("");in.dev=pc;in.st=12;android.content.Context.rx.onReceive(ctx,in); android.os.Handler.run(); ok(hid.connects==1,"connects after pairing "+hid.connects);
+  hid.cb.onConnectionStateChanged(pc,0); android.os.Handler.run(); ok(hid.connects==2,"retries"); hid.cb.onConnectionStateChanged(pc,2); ok(S(l).startsWith("CONNECTED")&&hid.sent.size()>=1,"connected");
+  int n=hid.sent.size();PadState p=new PadState();p.buttons=1;l.update(p);ok(hid.sent.size()==n+1&&hid.sent.get(n)[0]==1,"press sent");
+  hid.cb.onAppStatusChanged(null,false);android.os.Handler.run();ok(hid.regs==2,"re-registers");hid.cb.onAppStatusChanged(null,true);ok(hid.connects==3,"reconnects");
+  for(int i=0;i<5;i++){hid.cb.onConnectionStateChanged(pc,0);android.os.Handler.run();} ok(S(l).startsWith("ERROR Couldn't"),"gives up "+S(l));
+  Link.replace(null);android.os.Handler.run();ok(android.content.Context.svc==0&&android.content.Context.rx==null,"stopped"); System.out.println(Link.history()); }
+ static void adv(long d){android.os.SystemClock.t+=d;}
+ static void mouse(PadLayout L,PadView v,PadState g,int st,String w){ var p=L.items.stream().filter(z->z.kind==PadLayout.TOUCHPAD).findFirst().get(); float x=p.x,y=p.y,u=L.unit; adv(5000);
+  v.onTouchEvent(ev(0,0,x,y));adv(80);v.onTouchEvent(ev(1,0,x,y));ok(g.mouse==1&&g.buttons==0,w+" tap");v.runQ();ok(g.mouse==0,w+" tap end");adv(5000);
+  int m0=g.mx,m1=g.my;v.onTouchEvent(ev(0,0,x,y));for(int k=1;k<=6;k++)v.onTouchEvent(ev(2,0,x+k*u,y-k*u));v.onTouchEvent(ev(1,0,x+6*u,y-6*u));ok(g.mx-m0>50&&g.my-m1< -50&&g.mouse==0,w+" move "+(g.mx-m0));v.runQ();adv(5000);
+  v.onTouchEvent(ev(0,0,x,y));v.onTouchEvent(ev(5,1,x,y,x+5*u,y));adv(90);v.onTouchEvent(ev(6,1,x,y,x+5*u,y));v.onTouchEvent(ev(1,0,x,y));ok(g.mouse==2,w+" right");v.runQ();ok(g.mouse==0,w+" right end");adv(5000);
+  int w0=g.wheel;m0=g.mx;m1=g.my;v.onTouchEvent(ev(0,0,x,y));v.onTouchEvent(ev(5,1,x,y,x+5*u,y));for(int k=1;k<=8;k++)v.onTouchEvent(ev(2,0,x,y+k*u,x+5*u,y+k*u));v.onTouchEvent(ev(6,1,x,y+8*u,x+5*u,y+8*u));v.onTouchEvent(ev(2,0,x,y+4*u));v.onTouchEvent(ev(1,0,x,y));ok(g.wheel-w0>=120&&g.my==m1&&g.mx==m0&&g.mouse==0,w+" scroll "+(g.wheel-w0));v.runQ();adv(5000);
+  v.onTouchEvent(ev(0,0,x,y));adv(60);v.onTouchEvent(ev(1,0,x,y));v.runQ();adv(100);v.onTouchEvent(ev(0,0,x,y));v.runQ();ok(g.mouse==1,w+" drag");for(int k=1;k<5;k++)v.onTouchEvent(ev(2,0,x+k*u,y));ok(g.mouse==1,w+" drag2");v.onTouchEvent(ev(1,0,x,y));ok(g.mouse==0,w+" drag end");adv(5000);
+  v.onTouchEvent(ev(0,0,x,y));adv(600);v.runQ();ok(g.buttons==(st==1?PadState.EXTRA:0),w+" hold");v.onTouchEvent(ev(1,0,x,y));ok(g.buttons==0&&g.mouse==0,w+" hold end");adv(5000);
+  PadState sent=new PadState(),now=new PadState();now.mx=300;now.my=-5;now.wheel=250;now.mouse=1;int n=0,sx=0,wh=0;byte[] r;while((r=HidReport.mouse(now,sent))!=null){n++;sx+=r[1];wh+=r[3];}ok(n==3&&sx==300&&wh==2,"bt mouse "+n);
+ }
+ public static void main(String[] a) throws Exception {
+  int[][] sizes={{1280,720},{1920,1080},{2160,1080},{2400,1080},{2520,1080},{1280,800},{2048,1536},{960,540}};
+  String[] n={"xbox","ps","switch","keyboard","touch"};
+  for(boolean mo:new boolean[]{false,true}) for(int gm=0;gm<5;gm++) for(int st=0;st<5;st++) for(int[] s:sizes){ PadLayout L=new PadLayout(st,gm,s[0],s[1],mo); String w=n[st]+gm+(mo?"m":"")+" "+s[0]+"x"+s[1];
+   for(int i=0;i<L.items.size();i++){ var p=L.items.get(i);
+     ok(p.x-p.hw>=0&&p.x+p.hw<=s[0]&&p.y-p.hh>=0&&p.y+p.hh<=s[1],w+" offscreen "+p.kind+p.label);
+     for(int j=i+1;j<L.items.size();j++){ var q=L.items.get(j); boolean hit;
+      if(p.round&&q.round) hit=Math.hypot(p.x-q.x,p.y-q.y)<p.hw+q.hw+L.unit;
+      else { hit=Math.abs(p.x-q.x)<p.hw+q.hw+L.unit&&Math.abs(p.y-q.y)<p.hh+q.hh+L.unit; }
+      if(p.kind!=9||q.kind!=9||Math.abs(p.x-q.x)<p.hw+q.hw&&Math.abs(p.y-q.y)<p.hh+q.hh) ok(!hit,w+" overlap "+p.kind+p.label+" / "+q.kind+q.label);} }
+   if(st>=3) continue;
+   // every button reachable by touch
+   PadState[] got={new PadState()}; PadView v=new PadView(null,st,gm,false,false,mo,true,x->got[0].set(x)); v.onSizeChanged(s[0],s[1],0,0);
+   if(mo) mouse(L,v,got[0],st,w); if(mo) keys(L,v,got[0],s,n[st],w); for(var p:L.items){ if(p.kind==PadLayout.TOUCHPAD||p.kind==PadLayout.TOGGLE) continue; v.onTouchEvent(ev(0,0,p.x,p.y)); if(p.mask!=0) ok(got[0].buttons==p.mask,w+" press "+p.label+" "+got[0].buttons);
+     v.onTouchEvent(ev(1,0,p.x,p.y)); ok(got[0].sameController(new PadState()),w+" release "+p.label);
+     if(p.kind==PadLayout.DPAD){int[] m={PadState.RIGHT,PadState.UP,PadState.LEFT,PadState.DOWN};int[][] d={{1,0},{0,-1},{-1,0},{0,1}};
+       for(int k=0;k<4;k++){v.onTouchEvent(ev(0,0,p.x+d[k][0]*p.hw*.7f,p.y+d[k][1]*p.hw*.7f));ok(got[0].buttons==m[k],"dpad "+k);v.onTouchEvent(ev(1,0,0,0));}
+       v.onTouchEvent(ev(0,0,p.x+p.hw*.5f,p.y-p.hw*.5f));ok(got[0].buttons==(PadState.UP|PadState.RIGHT),"diag");v.onTouchEvent(ev(1,0,0,0));}
+     if(p.kind==PadLayout.PEDAL_R){v.onTouchEvent(ev(0,0,p.x,p.y-p.hh*.6f));ok(got[0].rt==255,"gas full");v.onTouchEvent(ev(2,0,p.x,p.y+p.hh*.5f));ok(got[0].rt>50&&got[0].rt<140,"gas part "+got[0].rt);v.onTouchEvent(ev(1,0,0,0));}
+     if(p.kind==PadLayout.FACE&&p.mask==PadState.R2){v.onTouchEvent(ev(0,0,p.x,p.y));ok(got[0].rt==255,"face R2");v.onTouchEvent(ev(1,0,0,0));}
+     if(p.kind==PadLayout.STICK_L){v.onTouchEvent(ev(0,0,p.x,p.y));v.onTouchEvent(ev(2,0,p.x,p.y-p.hw*3));ok(got[0].ly>=32766&&got[0].lx==0,"stick up "+got[0].ly);
+       var f=L.items.stream().filter(z->z.mask==PadState.SOUTH).findFirst().get(); v.onTouchEvent(ev(5,1,p.x,p.y-p.hw*3,f.x,f.y)); ok(got[0].buttons==1&&got[0].ly>=32766,"stick + A");
+       v.onTouchEvent(ev(3,0,0,0));ok(got[0].sameController(new PadState()),"cancel");}
+   }
+   if(mo&&(s[0]==2400||s[0]==1280&&s[1]==720)){ BufferedImage im=new BufferedImage(s[0],s[1],1); var g=im.createGraphics(); g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+     v.setStatus(s[0]==2400?Link.Status.CONNECTED:Link.Status.ERROR,s[0]==2400?"Wi-Fi  4 ms":"This phone can't act as a Bluetooth gamepad. Use Wi-Fi.");
+     if(s[0]==2400){var f=L.items.stream().filter(z->z.mask==PadState.SOUTH).findFirst().get();var k=L.items.stream().filter(z->z.kind==2||z.kind==4).findFirst().get();
+       v.onTouchEvent(ev(0,0,k.x+k.hw*.6f,k.y-k.hw*.6f));v.onTouchEvent(ev(5,1,k.x+k.hw*.6f,k.y-k.hw*.6f,f.x,f.y));}
+     v.onDraw(new android.graphics.Canvas(g)); javax.imageio.ImageIO.write(im,"png",new java.io.File(System.getProperty("shots")+"/"+n[st]+"_"+gm+"_"+s[0]+".png")); }
+  }
+  bt();
+  ok(Tilt.steer(0,9.8f,0)==0,"level");ok(Tilt.steer(-9.8f*.7071f,9.8f*.7071f,0)==1,"tilt right");float ha=Tilt.steer(9.8f*.342f,9.8f*.94f,0);ok(ha<-.4&&ha>-.55,"tilt left "+ha);
+  {PadState[] g={new PadState()};PadView v=new PadView(null,0,2,false,false,true,true,x->g[0].set(x));v.onSizeChanged(2400,1080,0,0);v.setTilt(.5f);ok(g[0].lx==16384,"tilt lx");PadLayout L=new PadLayout(0,2,2400,1080,true);var k=L.items.stream().filter(z->z.kind==2).findFirst().get();v.onTouchEvent(ev(0,0,k.x-k.hw,k.y));ok(g[0].lx<-32000,"stick beats tilt");v.onTouchEvent(ev(1,0,0,0));v.releaseAll();v.setTilt(0);ok(g[0].lx==0,"tilt off");
+   var gs=L.items.stream().filter(z->z.kind==12).findFirst().get();v.setTilt(.4f);v.onTouchEvent(ev(0,0,gs.x,gs.y+gs.hh*.2f));v.setStatus(Link.Status.CONNECTED,"Wi-Fi  4 ms");shot(v,new int[]{2400,1080},"race");}
+  ok(HidReport.pack(new PadState()).length==9,"hid len"); StringBuilder sb=new StringBuilder(); for(byte b:HidReport.descriptor(true))sb.append(String.format("%02x",b)); System.out.println("DESC "+sb);
+  // real wifi link to real python server
+  if(a.length>0){ System.out.println("found "+WifiLink.find().size());
+   for(String pin:new String[]{"111111",a[0]}){ WifiLink l=new WifiLink("127.0.0.1",Integer.parseInt(pin),true); String[] st={""}; l.setListener(new Link.Listener(){public void onStatus(Link.Status s,String t){st[0]=s+" "+t;}public void onRumble(int s){System.out.println("RUMBLE "+s);}});
+    l.start(); Thread.sleep(400); System.out.println("status "+st[0]); ok(st[0].startsWith(pin.equals(a[0])?"CONNECTED":"ERROR Wrong PIN"),"wifi "+st[0]); PadState p=new PadState(); p.buttons=PadState.SOUTH|PadState.UP;p.lx=-32767;p.ry=1234;p.lt=200;p.mx=40;p.my=-25;p.wheel=120;p.pan=-240;p.mouse=1;p.mods=2;p.addKey(4);p.addKey(0x52); l.update(p); Thread.sleep(100); p.clear();p.mouse=0; l.update(p); Thread.sleep(100); l.stop(); Thread.sleep(100);} }
+  System.out.println("fails="+fails); System.exit(fails==0?0:1);
+ } }

@@ -13,6 +13,9 @@ It does not connect directly to Xbox, PlayStation or Switch consoles.
 Push this folder to a GitHub repo. The **Build APK** action runs by itself and puts `PadLink.apk` under Releases.
 Or open the folder in Android Studio and press Run.
 
+The app checks this repo's releases when it opens and offers newer builds. The PC helper doesn't update itself;
+the app says so when the two don't match.
+
 ## Wi-Fi
 1. On the PC: `pip install vgamepad` and accept the ViGEmBus driver installer.
 2. Run `python padlink_server.py` and allow it through the firewall on private networks.

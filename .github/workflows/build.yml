@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
+      - run: tools/checks/run.sh
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.10.2" }
       - run: gradle assembleDebug --no-daemon
@@ -20,4 +21,4 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: >
           gh release create "build-${{ github.run_number }}" PadLink.apk server/padlink_server.py
-          --title "PadLink test build ${{ github.run_number }}" --notes "Test build" --target "$GITHUB_SHA"
+          --title "PadLink test build ${{ github.run_number }}" --notes "PadLink.apk goes on the phone, padlink_server.py on a Windows PC for Wi-Fi mode. Use both from the same build." --target "$GITHUB_SHA"

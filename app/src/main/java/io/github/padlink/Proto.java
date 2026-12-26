@@ -7,7 +7,7 @@ import java.nio.ByteOrder;
 final class Proto {
     static final int PORT = 47820, VERSION = 4;
     static final int INPUT = 1, FIND = 2, FOUND = 3, RUMBLE = 4, ACK = 5, BYE = 6;
-    static final int OK = 0, BAD_PIN = 1, FULL = 2, NO_DRIVER = 3;
+    static final int OK = 0, BAD_PIN = 1, FULL = 2, NO_DRIVER = 3, OTHER_VERSION = 4;
 
     static byte[] input(PadState s, int pin, int seq, boolean playStation) {
         ByteBuffer b = head(INPUT, 51);
@@ -23,6 +23,10 @@ final class Proto {
     static byte[] simple(int type) { return head(type, 4).array(); }
 
     static byte[] bye(int pin) { return head(BYE, 8).putInt(pin).array(); }
+
+    static boolean otherVersion(byte[] data, int len) {
+        return len >= 4 && data[0] == 'P' && data[1] == 'L' && data[2] != VERSION;
+    }
 
     static ByteBuffer read(byte[] data, int len) {
         if (len < 4 || data[0] != 'P' || data[1] != 'L' || data[2] != VERSION) return null;
