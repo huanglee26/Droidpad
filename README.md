@@ -45,6 +45,7 @@ After changing the mouse and keyboard option, remove the Bluetooth pairing on bo
 ## Bluetooth
 Start, choose **Pair a new device**, then pair from the other device's Bluetooth settings.
 It is a generic gamepad: on a PC, use Steam Input for games that only accept Xbox controllers.
-Keep the app on screen; Android stops the gamepad role when it is in the background.
+If the two devices were paired before, unpair on both first: computers remember what a phone could do when it was paired.
+On Windows, check it in `joy.cpl`. **Connection details** in the app shows a log to copy when something fails.
 
 `app/test.keystore` is a public test key. Make your own before publishing the app.

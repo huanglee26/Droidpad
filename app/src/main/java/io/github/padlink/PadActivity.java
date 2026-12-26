@@ -18,6 +18,7 @@ import android.widget.Toast;
 /** Full-screen controller. */
 public class PadActivity extends Activity implements Link.Listener, SensorEventListener {
     private PadView pad;
+    private Link link;   // the one this screen was opened for
     private Vibrator vibrator;
     private boolean rumble;
     private long lastBack;
@@ -27,7 +28,8 @@ public class PadActivity extends Activity implements Link.Listener, SensorEventL
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        if (Link.current == null) { finish(); return; }
+        link = Link.current;
+        if (link == null) { finish(); return; }
         SharedPreferences prefs = getSharedPreferences("padlink", MODE_PRIVATE);
         rumble = prefs.getBoolean("haptics", true);
         vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
@@ -70,13 +72,18 @@ public class PadActivity extends Activity implements Link.Listener, SensorEventL
         if (pad != null) pad.setTilt(0);
         if (pad != null) pad.releaseAll();
         if (vibrator != null) vibrator.cancel();
-        if (Link.current != null) Link.current.setListener(null);
+        if (link == null) return;
+        link.setListener(null);
+        if (isFinishing()) close();
     }
 
     @Override protected void onDestroy() {
         super.onDestroy();
-        if (isFinishing()) Link.replace(null);
+        if (isFinishing()) close();
     }
+
+    /** Android can destroy this screen late, so never close a newer connection. */
+    private void close() { if (link != null && Link.current == link) Link.replace(null); }
 
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);

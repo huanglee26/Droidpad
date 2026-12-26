@@ -15,6 +15,20 @@ abstract class Link {
     /** The link in use; shared by the setup and controller screens. */
     static Link current;
 
+    private static final java.util.ArrayDeque<String> LOG = new java.util.ArrayDeque<>();
+
+    /** Short history for the Connection details screen. */
+    static void log(String line) {
+        synchronized (LOG) {
+            LOG.add(String.format(java.util.Locale.US, "%tT  %s", System.currentTimeMillis(), line));
+            if (LOG.size() > 60) LOG.remove();
+        }
+    }
+
+    static String history() {
+        synchronized (LOG) { return LOG.isEmpty() ? "Nothing yet. Start the controller first." : String.join("\n", LOG); }
+    }
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile Listener listener;
     private volatile Status status = Status.WAITING;
@@ -33,6 +47,7 @@ abstract class Link {
 
     protected void report(Status s, String t) {
         if (s == status && t.equals(text)) return;
+        if (s != status || s != Status.CONNECTED) log(s + ": " + t);
         status = s; text = t;
         main.post(() -> { Listener l = listener; if (l != null) l.onStatus(s, t); });
     }

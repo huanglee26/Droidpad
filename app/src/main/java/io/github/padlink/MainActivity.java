@@ -7,6 +7,8 @@ import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -114,6 +116,10 @@ public class MainActivity extends Activity {
         start.setOnClickListener(v -> start());
         page.addView(start, below(8));
 
+        TextView details = button("Connection details", CARD, INK);
+        details.setOnClickListener(v -> showDetails());
+        page.addView(details, below(12));
+
         setContentView(scroll);
         refresh();
     }
@@ -127,9 +133,20 @@ public class MainActivity extends Activity {
         wifiBox.setVisibility(link == 0 ? View.VISIBLE : View.GONE);
         help.setText(link == 0
                 ? "For Windows PCs. Run padlink_server.py on the PC first, on the same network."
-                : "For PCs, Android phones and Android TV. Nothing to install on the other device.");
+                : "For PCs, Android phones and Android TV. If the two were paired before, unpair on both first, then choose Pair a new device.");
         message.setText("");
         prefs.edit().putInt("layout", layout).putInt("link", link).putInt("game", game).apply();
+    }
+
+    /** Plain log the user can copy when something doesn't connect. */
+    private void showDetails() {
+        String text = Link.history();
+        new AlertDialog.Builder(this).setTitle("Connection details").setMessage(text)
+                .setPositiveButton("Copy", (d, i) -> {
+                    ClipboardManager c = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (c != null) c.setPrimaryClip(ClipData.newPlainText("PadLink", text));
+                })
+                .setNegativeButton("Close", null).show();
     }
 
     private void findPc() {

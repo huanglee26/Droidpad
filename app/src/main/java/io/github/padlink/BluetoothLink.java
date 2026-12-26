@@ -6,7 +6,11 @@ import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothHidDevice;
 import android.bluetooth.BluetoothHidDeviceAppSdpSettings;
 import android.bluetooth.BluetoothProfile;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 
@@ -20,7 +24,10 @@ final class BluetoothLink extends Link {
     private Handler handler;
     private BluetoothHidDevice hid;
     private BluetoothDevice host, lastHost;
-    private boolean registered, stopped;
+    private BluetoothDevice connecting;
+    private boolean registered, registering;
+    private volatile boolean stopped;
+    private int triesLeft;
     private final boolean mouse;
     private final PadState state = new PadState(), mouseSent = new PadState(), padSent = new PadState();
     private final Runnable push = this::push;
@@ -33,65 +40,119 @@ final class BluetoothLink extends Link {
     @Override void start() {
         thread.start();
         handler = new Handler(thread.getLooper());
+        log("Starting on " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
+                + ", " + (target == null ? "pairing a new device" : "device: " + label(target)));
+        try { context.startForegroundService(new Intent(context, PadService.class)); }
+        catch (RuntimeException e) { log("Background service refused: " + e); }
+        context.registerReceiver(bonding, new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED), null, handler);
         boolean ok = adapter.getProfileProxy(context, new BluetoothProfile.ServiceListener() {
             @Override public void onServiceConnected(int profile, BluetoothProfile proxy) {
                 handler.post(() -> {
+                    log("Bluetooth gamepad service found");
                     hid = (BluetoothHidDevice) proxy;
-                    if (stopped) release(); else register();
+                    if (stopped) release(); else register(8);
                 });
             }
             @Override public void onServiceDisconnected(int profile) {
                 handler.post(() -> {
-                    hid = null; host = null; registered = false;
+                    hid = null; host = null; registered = registering = false;
                     if (!stopped) report(Status.ERROR, "Bluetooth was turned off");
                 });
             }
         }, BluetoothProfile.HID_DEVICE);
         if (!ok) report(Status.ERROR, "This phone can't act as a Bluetooth gamepad. Use Wi-Fi.");
         handler.postDelayed(() -> {
-            if (!stopped && !registered)
-                report(Status.ERROR, "Bluetooth gamepad mode didn't start. Try again, or use Wi-Fi.");
-        }, 6000);
+            if (!stopped && hid == null) report(Status.ERROR, "This phone can't act as a Bluetooth gamepad. Use Wi-Fi.");
+        }, 8000);
     }
 
-    private void register() {
+    private void register(int tries) {
+        if (stopped || hid == null || registered || registering) return;
         BluetoothHidDeviceAppSdpSettings sdp = new BluetoothHidDeviceAppSdpSettings(
                 "PadLink Gamepad", "Phone gamepad", "PadLink",
                 BluetoothHidDevice.SUBCLASS2_GAMEPAD, HidReport.descriptor(mouse));
-        if (!hid.registerApp(sdp, null, null, handler::post, callback))
-            report(Status.ERROR, "Another app is using Bluetooth gamepad mode");
+        registering = hid.registerApp(sdp, null, null, handler::post, callback);
+        log("Ask for gamepad role: " + (registering ? "accepted" : "refused"));
+        // Refused while the last session is still closing, or while another app holds the role.
+        if (registering) return;
+        if (tries > 0) handler.postDelayed(() -> register(tries - 1), 700);
+        else report(Status.ERROR, "Another app is using Bluetooth gamepad mode");
     }
 
-    /** Android drops the gamepad role when the app leaves the screen, so take it back. */
     @Override void resume() {
-        if (handler != null) handler.post(() -> { if (hid != null && !registered && !stopped) register(); });
+        if (handler != null) handler.post(() -> {
+            if (!registered) register(3);
+            else if (host == null && lastHost != null) connect(lastHost, 2);
+        });
+    }
+
+    /** Pairing alone doesn't open the gamepad link on every computer, so the phone asks for it too. */
+    private final BroadcastReceiver bonding = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            BluetoothDevice device = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+            int bond = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, 0);
+            if (stopped || device == null) return;
+            log("Pairing with " + label(device) + ": " + (bond == BluetoothDevice.BOND_BONDED ? "done"
+                    : bond == BluetoothDevice.BOND_BONDING ? "in progress" : "not paired"));
+            if (bond != BluetoothDevice.BOND_BONDED || host != null) return;
+            report(Status.WAITING, "Paired. Connecting…");
+            handler.postDelayed(() -> connect(device, 3), 2500);
+        }
+    };
+
+    private void connect(BluetoothDevice device, int tries) {
+        if (stopped || hid == null || !registered || host != null) return;
+        connecting = device;
+        triesLeft = tries;
+        boolean sent = hid.connect(device);
+        log("Ask " + label(device) + " to connect: " + (sent ? "sent" : "refused"));
+        report(Status.WAITING, "Connecting to " + label(device) + "…");
+        if (!sent) failed(device);
+    }
+
+    private void failed(BluetoothDevice device) {
+        if (triesLeft > 0) {
+            int left = triesLeft - 1;
+            handler.postDelayed(() -> connect(device, left), 2000);
+        } else {
+            connecting = null;
+            report(Status.ERROR, "Couldn't connect. Unpair on both devices, then pair again.");
+        }
     }
 
     private final BluetoothHidDevice.Callback callback = new BluetoothHidDevice.Callback() {
         @Override public void onAppStatusChanged(BluetoothDevice device, boolean isRegistered) {
+            log("Gamepad role: " + (isRegistered ? "on" : "off"));
             registered = isRegistered;
+            registering = false;
             if (stopped) return;
-            if (!isRegistered) { host = null; report(Status.WAITING, "Bluetooth paused"); return; }
-            BluetoothDevice to = target != null ? target : device != null ? device : lastHost;
-            if (to != null) {
-                report(Status.WAITING, "Connecting to " + label(to) + "…");
-                hid.connect(to);
-            } else report(Status.WAITING, "Ready: pair with this phone now");
+            if (!isRegistered) {
+                host = null;
+                report(Status.WAITING, "Bluetooth paused");
+                handler.postDelayed(() -> register(3), 1000);
+                return;
+            }
+            BluetoothDevice to = lastHost != null ? lastHost : target;
+            if (to != null) connect(to, 3);
+            else report(Status.WAITING, "Ready. Pair with this phone from the other device.");
         }
 
         @Override public void onConnectionStateChanged(BluetoothDevice device, int s) {
+            log("Link to " + label(device) + ": " + (s == BluetoothProfile.STATE_CONNECTED ? "connected"
+                    : s == BluetoothProfile.STATE_DISCONNECTED ? "closed" : "changing"));
             if (stopped) return;
             if (s == BluetoothProfile.STATE_CONNECTED) {
                 host = lastHost = device;
+                connecting = null;
                 mouseSent.set(copy());
                 mouseSent.mouse = 0;
                 report(Status.CONNECTED, "Bluetooth  " + label(device));
                 sendFirst();
-            } else if (s == BluetoothProfile.STATE_DISCONNECTED && (host == null || host.equals(device))) {
-                boolean had = host != null;
-                host = null;
-                report(had ? Status.WAITING : Status.ERROR,
-                        had ? "Disconnected" : "Couldn't connect to " + label(device));
+            } else if (s == BluetoothProfile.STATE_DISCONNECTED) {
+                if (device.equals(host)) {
+                    host = null;
+                    report(Status.WAITING, "Disconnected");
+                } else if (host == null && device.equals(connecting)) failed(device);
             }
         }
 
@@ -158,8 +219,15 @@ final class BluetoothLink extends Link {
 
     @Override void stop() {
         if (handler == null) return;
-        handler.post(() -> { stopped = true; if (hid != null) release(); });
-        handler.postDelayed(thread::quitSafely, 1500);
+        handler.post(() -> {
+            stopped = true;
+            try { context.unregisterReceiver(bonding); } catch (IllegalArgumentException alreadyGone) { }
+            if (hid != null) release();
+        });
+        handler.postDelayed(() -> {
+            if (!(Link.current instanceof BluetoothLink)) context.stopService(new Intent(context, PadService.class));
+            thread.quitSafely();
+        }, 1500);
     }
 
     private void release() {
@@ -173,6 +241,7 @@ final class BluetoothLink extends Link {
         }
         hid.unregisterApp();
         adapter.closeProfileProxy(BluetoothProfile.HID_DEVICE, hid);
-        hid = null; host = null; registered = false;
+        hid = null; host = null; registered = registering = false;
+        log("Stopped");
     }
 }
