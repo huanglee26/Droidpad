@@ -19,7 +19,7 @@ jobs:
           python tools/checks/probe.py ${{ matrix.mode }} >> out.txt 2>&1 &
           for i in $(seq 1 25); do sleep 1; tasklist | grep -qi "python.exe" || { echo "process gone after $i s" >> out.txt; break; }; done
           tasklist | grep -i python.exe >> out.txt || true
-          cp out.txt final.txt
+          cp out.txt final.txt; sed "s/^/RESULT /" final.txt
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "${{ matrix.os }}-${{ matrix.mode }}", path: final.txt }
