@@ -450,16 +450,19 @@ def driver_works():
     try:
         import vgamepad
         return bool(vgamepad)
-    except Exception:
+    except Exception as e:
+        print(f"Controller driver check: {type(e).__name__}: {e}", flush=True)
         for name in [n for n in sys.modules if n.split(".")[0] == "vgamepad"]:
             del sys.modules[name]
         return False
 
 
-def ensure_driver():
+def ensure_driver(ask_user=True):
     """Offers to install the bundled ViGEmBus driver, which is what creates the Xbox controller."""
     if driver_works():
         return True
+    if not ask_user:
+        return False
     setup = pathlib.Path(getattr(sys, "_MEIPASS", ".")) / "ViGEmBusSetup_x64.msi"
     if not setup.exists():
         print("The controller driver is missing. Install it with: pip install vgamepad", flush=True)
@@ -490,9 +493,10 @@ def main():
     p = argparse.ArgumentParser(description="PadLink PC helper")
     p.add_argument("--xbox", action="store_true", help="always act as an Xbox controller")
     p.add_argument("--pad-only", action="store_true", help="ignore the phone's touchpad and keyboard")
+    p.add_argument("--no-setup", action="store_true", help="don't offer to install the driver")
     p.add_argument("--test", action="store_true", help="print input instead of creating a controller")
     args = p.parse_args()
-    if os.name == "nt" and not args.test and not ensure_driver():
+    if os.name == "nt" and not args.test and not ensure_driver(not args.no_setup):
         print("Without the driver, games can't see a controller.", flush=True)
     pin = 100000 + secrets.randbelow(900000)
     if args.pad_only:

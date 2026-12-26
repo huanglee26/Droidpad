@@ -45,7 +45,12 @@ jobs:
           $p = Start-Process msiexec -ArgumentList '/i', (Resolve-Path pc/ViGEmBusSetup_x64.msi), '/quiet', '/norestart', '/l*', 'driver.log' -Wait -PassThru
           "msiexec: $($p.ExitCode)"
           Get-PnpDevice -FriendlyName '*ViGEm*', '*Virtual Gamepad*' -ErrorAction SilentlyContinue | Format-Table -Auto
-      - run: python tools/checks/windows_test.py dist/PadLink-PC.exe
+      - name: Does the driver answer without the exe?
+        run: |
+          cd pc && python -c "import vgamepad as v,time; g=v.VX360Gamepad(); g.update(); print('driver answers')" || true
+          cd .. && powershell -c "pnputil /enum-devices /class System | Select-String -Context 1,5 -Pattern 'igem'" || true
+          powershell -c "Get-Content driver.log -Tail 15" || true
+      - run: python tools/checks/windows_test.py dist/PadLink-PC.exe --no-setup
       - uses: actions/upload-artifact@v4
         with: { name: pc, path: dist/PadLink-PC.exe }
 
