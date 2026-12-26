@@ -2,7 +2,7 @@ package io.github.padlink;
 
 /** Standard HID gamepad: 16 buttons, hat switch, two sticks and two analog triggers. */
 final class HidReport {
-    static final int ID = 1, MOUSE_ID = 2, KEYS_ID = 3;
+    static final int ID = 1, MOUSE_ID = 2, KEYS_ID = 3, MOUSE_SIZE = 5;
 
     static final byte[] DESCRIPTOR = bytes(
             0x05, 0x01, 0x09, 0x05, 0xA1, 0x01, 0x85, ID,          // Gamepad, report 1
@@ -17,13 +17,14 @@ final class HidReport {
             0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x02, 0x81, 0x02,
             0xC0);
 
-    /** Mouse and keyboard, added after the gamepad when that option is on. */
+    /** Three-button mouse with two-way scrolling, and a keyboard; added after the gamepad when that option is on. */
     private static final byte[] MOUSE = bytes(
             0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, MOUSE_ID, 0x09, 0x01, 0xA1, 0x00,
-            0x05, 0x09, 0x19, 0x01, 0x29, 0x02, 0x15, 0x00, 0x25, 0x01,
-            0x75, 0x01, 0x95, 0x02, 0x81, 0x02, 0x75, 0x06, 0x95, 0x01, 0x81, 0x03,
+            0x05, 0x09, 0x19, 0x01, 0x29, 0x03, 0x15, 0x00, 0x25, 0x01,
+            0x75, 0x01, 0x95, 0x03, 0x81, 0x02, 0x75, 0x05, 0x95, 0x01, 0x81, 0x03,
             0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x38, 0x15, 0x81, 0x25, 0x7F,
-            0x75, 0x08, 0x95, 0x03, 0x81, 0x06, 0xC0, 0xC0,
+            0x75, 0x08, 0x95, 0x03, 0x81, 0x06,
+            0x05, 0x0C, 0x0A, 0x38, 0x02, 0x95, 0x01, 0x81, 0x06, 0xC0, 0xC0,   // sideways scroll
             // Keyboard: modifiers, a spare byte, then six keys
             0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, KEYS_ID,
             0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01,
@@ -48,9 +49,10 @@ final class HidReport {
     /** Next mouse report, moving "sent" towards "now"; null when there is nothing left to send. */
     static byte[] mouse(PadState now, PadState sent) {
         int dx = step(now.mx - sent.mx), dy = step(now.my - sent.my), w = step((now.wheel - sent.wheel) / 120);
-        if (dx == 0 && dy == 0 && w == 0 && now.mouse == sent.mouse) return null;
-        sent.mx += dx; sent.my += dy; sent.wheel += w * 120; sent.mouse = now.mouse;
-        return bytes(now.mouse, dx, dy, w);
+        int p = step((now.pan - sent.pan) / 120);
+        if (dx == 0 && dy == 0 && w == 0 && p == 0 && now.mouse == sent.mouse) return null;
+        sent.mx += dx; sent.my += dy; sent.wheel += w * 120; sent.pan += p * 120; sent.mouse = now.mouse;
+        return bytes(now.mouse, dx, dy, w, p);
     }
 
     private static int step(int v) { return Math.max(-127, Math.min(127, v)); }

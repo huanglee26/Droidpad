@@ -33,27 +33,33 @@ final class PadView extends View {
     private final int style;
     private final boolean analogTriggers, haptics;
     private final Listener listener;
-    private PadLayout layout, padLayout, keyLayout;
+    private PadLayout layout, padLayout, keyLayout, touchLayout;
     /** Modifiers tapped once stay down for the next key, as on the Windows on-screen keyboard. */
     private int latched, modsUsed;
-    private final boolean mouse;
+    private final boolean mouse, gestures;
+    private final int game;
 
     // Touchpad gesture in progress
     private int fingers, mostFingers, shownFingers;
     private boolean travelled, dragging, padPressed;
     private float travel, restX, restY, restWheel;
+    // What a multi-finger touch turned out to be; it can't change until the fingers lift.
+    private static final int UNDECIDED = 0, SCROLL = 1, PAN = 2, ZOOM = 3, DONE = 4;
+    private int gesture, chordMods, chordKey, tapClick;
+    private float sumX, sumY, sumSpread, tilt;
     private long touchedAt, tappedAt = -1000;
-    private final Runnable endClick = () -> { state.mouse = 0; recompute(); };
-    private final Runnable startDrag = () -> { dragging = true; state.mouse = PadState.LEFT_CLICK; recompute(); };
+    private final Runnable endClick = () -> { tapClick = 0; recompute(); };
+    private final Runnable startDrag = () -> { dragging = true; recompute(); };
+    private final Runnable endChord = () -> { chordMods = chordKey = 0; recompute(); };
     private final Runnable pressPad = () -> { padPressed = true; recompute(); };
 
     private String status = "";
     private int statusColor = INK;
 
-    PadView(Context c, int style, boolean analogTriggers, boolean haptics, boolean mouse, Listener listener) {
+    PadView(Context c, int style, int game, boolean analogTriggers, boolean haptics, boolean mouse, boolean gestures, Listener listener) {
         super(c);
         this.style = style; this.analogTriggers = analogTriggers;
-        this.mouse = mouse;
+        this.mouse = mouse; this.gestures = gestures; this.game = game;
         this.haptics = haptics; this.listener = listener;
     }
 
@@ -71,19 +77,28 @@ final class PadView extends View {
     }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-        boolean typing = keyboardOpen();
-        padLayout = new PadLayout(style, w, h, mouse);
-        keyLayout = new PadLayout(PadLayout.KEYBOARD, w, h, mouse);
-        layout = typing ? keyLayout : padLayout;
+        int view = layout == null || layout == padLayout ? PadLayout.TO_PAD
+                : layout == keyLayout ? PadLayout.TO_KEYBOARD : PadLayout.TO_TOUCH;
+        padLayout = new PadLayout(style, game, w, h, mouse);
+        keyLayout = new PadLayout(PadLayout.KEYBOARD, 0, w, h, mouse);
+        touchLayout = new PadLayout(PadLayout.TOUCH, 0, w, h, mouse);
+        layout = view == PadLayout.TO_PAD ? padLayout : view == PadLayout.TO_KEYBOARD ? keyLayout : touchLayout;
         releaseAll();
     }
 
-    boolean keyboardOpen() { return layout != null && layout == keyLayout; }
+    boolean controllerShown() { return layout == padLayout; }
 
-    void toggleKeyboard() {
+    void show(int view) {
         releaseAll();
-        layout = keyboardOpen() ? padLayout : keyLayout;
+        layout = view == PadLayout.TO_PAD ? padLayout : view == PadLayout.TO_KEYBOARD ? keyLayout : touchLayout;
         invalidate();
+    }
+
+    /** Steering from -1 (left) to 1 (right), used while the steering stick isn't touched. */
+    void setTilt(float steer) {
+        if (Math.abs(steer - tilt) < 0.004f) return;
+        tilt = steer;
+        recompute();
     }
 
     private static int modifier(PadLayout.Item i) { return i.mask >= 0xE0 ? 1 << (i.mask - 0xE0) : 0; }
@@ -114,17 +129,18 @@ final class PadView extends View {
                     held[id] = pick(px[id], py[id]);
                     if (isPad(id)) padDown();
                     else if (held[id] != null && held[id].kind == PadLayout.KEY) keyDown(held[id]);
-                    else if (held[id] != null && held[id].kind == PadLayout.TOGGLE) { toggleKeyboard(); return true; }
+                    else if (held[id] != null && held[id].kind == PadLayout.TOGGLE) { show(held[id].mask); return true; }
                 }
                 break;
             case MotionEvent.ACTION_MOVE:
-                float moveX = 0, moveY = 0;
+                float moveX = 0, moveY = 0, before = spread();
                 for (int i = 0; i < e.getPointerCount(); i++) {
                     int p = e.getPointerId(i);
                     if (p < MAX && isPad(p)) { moveX += e.getX(i) - px[p]; moveY += e.getY(i) - py[p]; }
                     if (p < MAX) { px[p] = e.getX(i); py[p] = e.getY(i); }
                 }
-                if (fingers > 0) padMove(moveX / fingers / layout.unit, moveY / fingers / layout.unit);
+                if (fingers > 0) padMove(moveX / fingers / layout.unit, moveY / fingers / layout.unit,
+                        (spread() - before) / layout.unit);
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP:
@@ -149,50 +165,105 @@ final class PadView extends View {
 
     private boolean isPad(int id) { return held[id] != null && held[id].kind == PadLayout.TOUCHPAD; }
 
+    /** Distance between the first two fingers on the touchpad. */
+    private float spread() {
+        int first = -1;
+        for (int i = 0; i < MAX; i++) {
+            if (!isPad(i)) continue;
+            if (first < 0) first = i;
+            else return (float) Math.hypot(px[i] - px[first], py[i] - py[first]);
+        }
+        return 0;
+    }
+
     private void padDown() {
         long now = SystemClock.elapsedRealtime();
-        if (++fingers > 1) { mostFingers = Math.max(mostFingers, fingers); removeCallbacks(pressPad); return; }
+        if (++fingers > 1) {
+            mostFingers = Math.max(mostFingers, fingers);
+            sumX = sumY = sumSpread = 0;
+            removeCallbacks(pressPad);
+            return;
+        }
         mostFingers = 1; travel = 0; travelled = false; touchedAt = now;
+        gesture = UNDECIDED; sumX = sumY = sumSpread = 0;
         if (now - tappedAt < 250) {
             // Second touch right after a tap: hold the left button, for dragging or double-clicking.
             removeCallbacks(endClick);
-            state.mouse = 0;
+            tapClick = 0;
             postDelayed(startDrag, 30);
         } else if (layout.style == PadLayout.PLAYSTATION) postDelayed(pressPad, 500);
     }
 
     /** Distances are in layout units, so speed feels the same on every screen. */
-    private void padMove(float dx, float dy) {
+    private void padMove(float dx, float dy, float spread) {
         float step = (float) Math.hypot(dx, dy);
-        travel += step;
+        travel += Math.max(step, Math.abs(spread) / 2);
+        sumX += dx; sumY += dy; sumSpread += spread;
         if (!travelled) {
-            if (travel < 1.2f) return;   // a resting finger wobbles a little
+            if (travel < 1.2f * mostFingers) return;   // resting fingers wobble a little
             travelled = true;
             removeCallbacks(pressPad);
         }
-        if (padPressed) return;
-        if (fingers == 1 && mostFingers == 1) {
+        if (padPressed || fingers < mostFingers) return;
+        if (fingers == 1) {
             float gain = 9 + Math.min(24, step * 11);   // slow = precise, fast = far
             restX += dx * gain; restY += dy * gain;
             int x = (int) restX, y = (int) restY;
             restX -= x; restY -= y; state.mx += x; state.my += y;
-        } else if (fingers == 2) {
-            restWheel += dy * 35;
-            int w = (int) restWheel;
-            restWheel -= w; state.wheel += w;
+            return;
         }
+        if (fingers == 2) twoFingers(dx, dy, spread);
+        else if (gestures && gesture == UNDECIDED) swipe();
+    }
+
+    private void twoFingers(float dx, float dy, float spread) {
+        if (gesture == UNDECIDED) {
+            float across = Math.abs(sumX), along = Math.abs(sumY), apart = Math.abs(sumSpread) / 2;
+            if (Math.max(apart, Math.max(across, along)) < 1.5f) return;
+            gesture = gestures && apart > across && apart > along ? ZOOM : across > along * 1.5f ? PAN : SCROLL;
+            restWheel = 0;
+        }
+        restWheel += gesture == ZOOM ? spread * 40 : gesture == PAN ? -dx * 35 : dy * 35;
+        int w = (int) restWheel;
+        restWheel -= w;
+        if (gesture == PAN) state.pan += w; else state.wheel += w;
+    }
+
+    /** Three- and four-finger swipes, sent as the matching Windows shortcuts. */
+    private void swipe() {
+        float across = Math.abs(sumX), along = Math.abs(sumY);
+        if (Math.max(across, along) < 6) return;
+        gesture = DONE;
+        final int ctrl = 1, shift = 2, alt = 4, win = 8, tab = 0x2B, d = 0x07, right = 0x4F, left = 0x50;
+        if (along > across) {
+            if (sumY < 0) chord(win, tab); else chord(win, d);                    // all windows / desktop
+        } else if (mostFingers == 3) chord(sumX > 0 ? alt : alt | shift, tab);    // switch app
+        else chord(ctrl | win, sumX < 0 ? right : left);                          // switch desktop
+    }
+
+    private void chord(int mods, int key) {
+        chordMods = mods; chordKey = key;
+        if (haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        removeCallbacks(endChord);
+        postDelayed(endChord, 70);
     }
 
     private void padUp() {
+        if (gesture == ZOOM) {   // keep Ctrl down until the last zoom step has arrived
+            gesture = DONE; chordMods = 1; chordKey = 0;
+            removeCallbacks(endChord);
+            postDelayed(endChord, 70);
+        }
         if (--fingers > 0) return;
         long now = SystemClock.elapsedRealtime();
         removeCallbacks(pressPad);
         removeCallbacks(startDrag);
         boolean tap = !travelled && !padPressed && now - touchedAt < 250;
         padPressed = false;
-        if (dragging) { dragging = false; state.mouse = 0; }
-        else if (tap && mostFingers <= 2) {
-            state.mouse = mostFingers == 2 ? PadState.RIGHT_CLICK : PadState.LEFT_CLICK;
+        if (dragging) dragging = false;
+        else if (tap && mostFingers <= 3) {
+            tapClick = mostFingers == 1 ? PadState.LEFT_CLICK
+                    : mostFingers == 2 ? PadState.RIGHT_CLICK : PadState.MIDDLE_CLICK;
             if (mostFingers == 1) tappedAt = now;
             if (haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             removeCallbacks(endClick);
@@ -201,8 +272,11 @@ final class PadView extends View {
     }
 
     private void resetTouchpad() {
-        removeCallbacks(pressPad); removeCallbacks(startDrag); removeCallbacks(endClick);
-        fingers = 0; dragging = padPressed = false; tappedAt = -1000; state.mouse = 0;
+        removeCallbacks(pressPad); removeCallbacks(startDrag);
+        removeCallbacks(endClick); removeCallbacks(endChord);
+        fingers = tapClick = chordMods = chordKey = 0;
+        gesture = UNDECIDED;
+        dragging = padPressed = false; tappedAt = -1000;
     }
 
     /** Exact hit first, then the nearest control within a small margin. */
@@ -220,12 +294,15 @@ final class PadView extends View {
 
     private void recompute() {
         state.clear();
-        state.mods = latched;
+        state.mods = latched | chordMods | (gesture == ZOOM ? 1 : 0);
+        if (chordKey != 0) state.addKey(chordKey);
+        state.mouse = tapClick | (dragging ? PadState.LEFT_CLICK : 0);
+        state.lx = Math.round(tilt * 32767);
         if (padPressed) state.buttons |= PadState.EXTRA;
         for (int i = 0; i < MAX; i++) if (held[i] != null) apply(held[i], px[i], py[i]);
         if (fingers != shownFingers) { shownFingers = fingers; invalidate(); }
         if (state.same(before)) return;
-        boolean redraw = !state.sameController(before) || !state.sameKeys(before);
+        boolean redraw = !state.sameController(before) || !state.sameKeys(before) || state.mouse != before.mouse;
         if (haptics && (state.buttons & ~before.buttons) != 0)
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         before.set(state);
@@ -237,6 +314,16 @@ final class PadView extends View {
         float dx = (x - item.x) / item.hw, dy = (item.y - y) / item.hh;
         float far = (float) Math.hypot(dx, dy);
         switch (item.kind) {
+            case PadLayout.CLICK:
+                state.mouse |= item.mask;
+                break;
+            case PadLayout.PEDAL_L:
+            case PadLayout.PEDAL_R:
+                // Upper part is full power; slide down to ease off.
+                int push = Math.max(12, Math.min(255, Math.round((dy + 0.95f) / 1.25f * 255)));
+                if (item.kind == PadLayout.PEDAL_L) state.lt = push; else state.rt = push;
+                if (push > 60) state.buttons |= item.mask;
+                break;
             case PadLayout.KEY:
                 if (modifier(item) != 0) state.mods |= modifier(item); else state.addKey(item.mask);
                 break;
@@ -247,7 +334,11 @@ final class PadView extends View {
             case PadLayout.FACE:
                 // The thumb can slide between face buttons, or cover two at once.
                 for (PadLayout.Item f : layout.items)
-                    if (f.kind == PadLayout.FACE && f.hit(x, y, 1.8f * layout.unit)) state.buttons |= f.mask;
+                    if (f.kind == PadLayout.FACE && f.hit(x, y, 1.8f * layout.unit)) {
+                        state.buttons |= f.mask;
+                        if (f.mask == PadState.L2) state.lt = 255;
+                        if (f.mask == PadState.R2) state.rt = 255;
+                    }
                 break;
             case PadLayout.DPAD:
                 if (far < 0.22f) break;
@@ -286,6 +377,8 @@ final class PadView extends View {
             else if (i.kind == PadLayout.STICK_L) drawStick(c, i, state.lx, state.ly);
             else if (i.kind == PadLayout.STICK_R) drawStick(c, i, state.rx, state.ry);
             else if (i.kind == PadLayout.KEY) drawKey(c, i);
+            else if (i.kind == PadLayout.PEDAL_L) drawPedal(c, i, state.lt);
+            else if (i.kind == PadLayout.PEDAL_R) drawPedal(c, i, state.rt);
             else drawButton(c, i);
         }
         drawStatus(c);
@@ -382,8 +475,26 @@ final class PadView extends View {
         drawCentred(c, i.label, i.x, i.y);
     }
 
+    private void drawPedal(Canvas c, PadLayout.Item i, int push) {
+        fill(FILL);
+        shape(c, i);
+        float corner = Math.min(i.hw, i.hh) * 0.4f;
+        if (push > 0) {
+            fill(PRESSED);
+            float level = Math.max(2 * corner, 2 * i.hh * push / 255f);
+            rect.set(i.x - i.hw, i.y + i.hh - level, i.x + i.hw, i.y + i.hh);
+            c.drawRoundRect(rect, corner, corner, paint);
+        }
+        line(push > 0 ? PRESSED : EDGE, 0.7f);
+        shape(c, i);
+        // The label sits near the bottom, which fills first, so it always has contrast.
+        text(i.label, 8 * layout.unit, push > 45 ? PRESSED_INK : INK);
+        drawCentred(c, i.label, i.x, i.y + i.hh - 9 * layout.unit);
+    }
+
     private void drawButton(Canvas c, PadLayout.Item i) {
-        boolean on = i.mask != 0 && (state.buttons & i.mask) != 0;
+        boolean on = i.kind == PadLayout.CLICK ? (state.mouse & i.mask) != 0
+                : i.kind != PadLayout.TOGGLE && i.mask != 0 && (state.buttons & i.mask) != 0;
         boolean touched = i.kind == PadLayout.TOUCHPAD && fingers > 0;
         int pull = i.kind == PadLayout.TRIGGER_L ? state.lt : i.kind == PadLayout.TRIGGER_R ? state.rt : 0;
         fill(on ? PRESSED : FILL);
@@ -402,7 +513,7 @@ final class PadView extends View {
     }
 
     private int faceColor(int mask) {
-        if (style == PadLayout.SWITCH) return INK;
+        if (style == PadLayout.SWITCH || mask > PadState.NORTH) return INK;
         boolean ps = style == PadLayout.PLAYSTATION;
         if (mask == PadState.SOUTH) return ps ? BLUE : GREEN;
         if (mask == PadState.EAST) return RED;
@@ -444,7 +555,7 @@ final class PadView extends View {
                 poly(c, x, y - s * 1.1f, x + s, y - s * 0.1f, x + s, y + s, x - s, y + s, x - s, y - s * 0.1f); break;
             default:
                 boolean face = i.kind == PadLayout.FACE;
-                text(i.label, (face ? 9 : i.round ? 5.2f : 6.5f) * layout.unit, ink);
+                text(i.label, (face ? 9 : i.hw > 10 * layout.unit && i.round ? 9 : i.round ? 5.2f : 6.5f) * layout.unit, ink);
                 float wide = paint.measureText(i.label), room = i.hw * 1.6f;
                 if (wide > room) paint.setTextSize(paint.getTextSize() * room / wide);
                 drawCentred(c, i.label, x, y);

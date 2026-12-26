@@ -2,20 +2,28 @@ package io.github.padlink;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.view.Surface;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Toast;
 
 /** Full-screen controller. */
-public class PadActivity extends Activity implements Link.Listener {
+public class PadActivity extends Activity implements Link.Listener, SensorEventListener {
     private PadView pad;
     private Vibrator vibrator;
     private boolean rumble;
     private long lastBack;
+    private SensorManager sensors;
+    private boolean tiltSteering;
+    private float steer;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -23,8 +31,12 @@ public class PadActivity extends Activity implements Link.Listener {
         SharedPreferences prefs = getSharedPreferences("padlink", MODE_PRIVATE);
         rumble = prefs.getBoolean("haptics", true);
         vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
-        pad = new PadView(this, prefs.getInt("layout", PadLayout.XBOX),
+        int game = prefs.getInt("game", PadLayout.STANDARD);
+        tiltSteering = game == PadLayout.RACING && prefs.getBoolean("tilt", false);
+        sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
+        pad = new PadView(this, prefs.getInt("layout", PadLayout.XBOX), game,
                 prefs.getBoolean("analog", false), rumble, prefs.getBoolean("mouse", true),
+                prefs.getBoolean("gestures", true),
                 s -> { if (Link.current != null) Link.current.update(s); });
         setContentView(pad);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -35,10 +47,27 @@ public class PadActivity extends Activity implements Link.Listener {
         if (Link.current == null || pad == null) { finish(); return; }
         Link.current.setListener(this);
         Link.current.resume();
+        if (tiltSteering && sensors != null) {
+            Sensor s = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            if (s != null) sensors.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME);
+        }
     }
+
+    /** Holds the phone like a steering wheel: 40 degrees either way is full lock. */
+    @Override public void onSensorChanged(SensorEvent e) {
+        boolean flipped = getWindowManager().getDefaultDisplay().getRotation() == Surface.ROTATION_270;
+        float x = flipped ? e.values[1] : -e.values[1], y = flipped ? -e.values[0] : e.values[0];
+        steer += (Tilt.steer(x, y, e.values[2]) - steer) * 0.35f;   // smooths out hand shake
+        pad.setTilt(steer);
+    }
+
+    @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
 
     @Override protected void onPause() {
         super.onPause();
+        if (sensors != null) sensors.unregisterListener(this);
+        steer = 0;
+        if (pad != null) pad.setTilt(0);
         if (pad != null) pad.releaseAll();
         if (vibrator != null) vibrator.cancel();
         if (Link.current != null) Link.current.setListener(null);
@@ -59,7 +88,7 @@ public class PadActivity extends Activity implements Link.Listener {
 
     /** Edge swipes happen by accident in games, so leaving takes two. */
     @Override public void onBackPressed() {
-        if (pad != null && pad.keyboardOpen()) { pad.toggleKeyboard(); return; }
+        if (pad != null && !pad.controllerShown()) { pad.show(PadLayout.TO_PAD); return; }
         long now = SystemClock.elapsedRealtime();
         if (now - lastBack < 2500) { finish(); return; }
         lastBack = now;

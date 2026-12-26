@@ -22,10 +22,17 @@ The PlayStation layout appears as a DualShock 4; the others appear as an Xbox 36
 If a game ignores the DualShock 4, run the helper with `--xbox`. Use `--test` to print input only.
 Traffic is not encrypted, so use it on a network you trust.
 
+## Game types
+**Standard** has every button. **Shooter** has bigger sticks and a large fire button. **Racing** has analog pedals
+and optional tilt steering (no right stick). **Fighting** has a big D-pad and eight arcade buttons, and **Retro**
+an oversized D-pad and face buttons (no sticks in either).
+
 ## Touchpad as a mouse
 Works over Wi-Fi and Bluetooth. Drag to move, tap to click, two-finger tap to right-click,
 two-finger drag to scroll, tap then drag to hold the left button. On the PlayStation layout,
-hold still for half a second for the PAD button. Turn it off in the app, or with `--pad-only` on the PC.
+hold still for half a second for the PAD button.
+Pinch zooms, three-finger tap is a middle click, three-finger swipes open all windows (up), show the desktop (down)
+or switch apps (sideways), and four-finger sideways swipes switch desktops. These send Windows shortcuts. Turn it off in the app, or with `--pad-only` on the PC.
 Windows blocks it in programs running as administrator unless the helper also runs as administrator.
 
 ## Keyboard

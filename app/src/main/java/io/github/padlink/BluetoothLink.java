@@ -97,7 +97,7 @@ final class BluetoothLink extends Link {
 
         @Override public void onGetReport(BluetoothDevice device, byte type, byte id, int size) {
             if (type == BluetoothHidDevice.REPORT_TYPE_INPUT && id == HidReport.MOUSE_ID)
-                hid.replyReport(device, type, id, new byte[4]);
+                hid.replyReport(device, type, id, new byte[HidReport.MOUSE_SIZE]);
             else if (type == BluetoothHidDevice.REPORT_TYPE_INPUT && id == HidReport.KEYS_ID)
                 hid.replyReport(device, type, id, HidReport.keys(copy()));
             else if (type == BluetoothHidDevice.REPORT_TYPE_INPUT)
@@ -166,7 +166,7 @@ final class BluetoothLink extends Link {
         if (host != null) {
             hid.sendReport(host, HidReport.ID, HidReport.pack(new PadState()));
             if (mouse) {
-                hid.sendReport(host, HidReport.MOUSE_ID, new byte[4]);
+                hid.sendReport(host, HidReport.MOUSE_ID, new byte[HidReport.MOUSE_SIZE]);
                 hid.sendReport(host, HidReport.KEYS_ID, new byte[8]);
             }
             hid.disconnect(host);

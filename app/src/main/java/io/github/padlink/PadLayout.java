@@ -5,9 +5,11 @@ import java.util.List;
 
 /** Where everything sits on screen for each controller style. Plain maths, no Android classes. */
 final class PadLayout {
-    static final int XBOX = 0, PLAYSTATION = 1, SWITCH = 2, KEYBOARD = 3;
+    static final int XBOX = 0, PLAYSTATION = 1, SWITCH = 2, KEYBOARD = 3, TOUCH = 4;
+    static final int STANDARD = 0, SHOOTER = 1, RACING = 2, FIGHTING = 3, RETRO = 4;
+    static final int TO_PAD = 0, TO_KEYBOARD = 1, TO_TOUCH = 2;
     static final int BUTTON = 0, FACE = 1, STICK_L = 2, STICK_R = 3, DPAD = 4, TRIGGER_L = 5, TRIGGER_R = 6, TOUCHPAD = 7,
-            TOGGLE = 8, KEY = 9;
+            TOGGLE = 8, KEY = 9, CLICK = 10, PEDAL_L = 11, PEDAL_R = 12;
 
     static final class Item {
         final int kind, mask;
@@ -28,29 +30,38 @@ final class PadLayout {
     final List<Item> items = new ArrayList<>();
     final int style;
     final float unit, statusX, statusY, statusMaxWidth;
-    private final float w, dy;
+    private final float w, dy, c;
+    private final boolean ps, sw, mouse;
 
-    PadLayout(int style, float width, float height, boolean mouse) {
+    PadLayout(int style, int game, float width, float height, boolean mouse) {
         this.style = style;
         unit = Math.min(height / 100f, width / 178f);
         w = width / unit;
-        if (style == KEYBOARD) {
+        c = w / 2;
+        ps = style == PLAYSTATION;
+        sw = style == SWITCH;
+        this.mouse = mouse;
+        if (style >= KEYBOARD) {
             dy = 0;
             statusX = width * 0.115f; statusY = 9 * unit; statusMaxWidth = width * 0.2f;
-            keyboard(width, height);
+            if (style == KEYBOARD) keyboard(width, height); else touchpad(width, height);
             return;
         }
         dy = (height / unit - 100) * 0.6f;   // tall screens: keep controls near the thumbs
         statusX = width / 2; statusY = (dy + 9) * unit; statusMaxWidth = (w - 2 * 66) * unit;
+        switch (game) {
+            case SHOOTER: shooter(); break;
+            case RACING: racing(); break;
+            case FIGHTING: fighting(); break;
+            case RETRO: retro(); break;
+            default: standard();
+        }
+    }
 
-        boolean ps = style == PLAYSTATION, sw = style == SWITCH;
-        String[] top = ps ? new String[]{"L2", "R2", "L1", "R1"}
-                : sw ? new String[]{"ZL", "ZR", "L", "R"} : new String[]{"LT", "RT", "LB", "RB"};
-        rect(TRIGGER_L, PadState.L2, 19, 11, 14, 8, top[0]);
-        rect(TRIGGER_R, PadState.R2, w - 19, 11, 14, 8, top[1]);
-        rect(BUTTON, PadState.L1, 49, 11, 13, 8, top[2]);
-        rect(BUTTON, PadState.R1, w - 49, 11, 13, 8, top[3]);
+    // Every layout below is at least 178 units wide and 100 tall, and grows sideways on longer screens.
 
+    private void standard() {
+        shoulders();
         // Outer-upper and inner-lower spots; PlayStation swaps the left pair.
         float ox = 30, oy = 46, ix = 60, iy = 79;
         circle(STICK_L, 0, ps ? ix : ox, ps ? iy : oy, 16, "");
@@ -58,23 +69,14 @@ final class PadLayout {
         circle(STICK_R, 0, w - ix, iy, 16, "");
         circle(BUTTON, PadState.L3, 20, 83, 7, ps ? "L3" : "LS");
         circle(BUTTON, PadState.R3, w - 20, 83, 7, ps ? "R3" : "RS");
-
-        String[] f = ps ? new String[]{"cross", "circle", "square", "triangle"}
-                : sw ? new String[]{"B", "A", "Y", "X"} : new String[]{"A", "B", "X", "Y"};
-        float fx = w - ox, d = 13;
-        circle(FACE, PadState.SOUTH, fx, oy + d, 7.8f, f[0]);
-        circle(FACE, PadState.EAST, fx + d, oy, 7.8f, f[1]);
-        circle(FACE, PadState.WEST, fx - d, oy, 7.8f, f[2]);
-        circle(FACE, PadState.NORTH, fx, oy - d, 7.8f, f[3]);
-
-        float c = w / 2;
+        face(w - ox, oy, 13, 7.8f);
         if (ps) {
-            rect(mouse ? TOUCHPAD : BUTTON, PadState.EXTRA, c, 43, Math.min(17 + (w - 178) / 4, 26), 14, "PAD");
-            float side = Math.min(17 + (w - 178) / 4, 26) + 10;
-            circle(BUTTON, PadState.SELECT, c - side, 34, 6, "share");
-            circle(BUTTON, PadState.START, c + side, 34, 6, "menu");
+            float half = Math.min(17 + (w - 178) / 4, 26);
+            rect(mouse ? TOUCHPAD : BUTTON, PadState.EXTRA, c, 43, half, 14, "PAD");
+            circle(BUTTON, PadState.SELECT, c - half - 10, 34, 6, "share");
+            circle(BUTTON, PadState.START, c + half + 10, 34, 6, "menu");
             circle(BUTTON, PadState.HOME, mouse ? c - 8 : c, mouse ? 65 : 66, mouse ? 6 : 7, "home");
-            if (mouse) circle(TOGGLE, 0, c + 8, 65, 6, "keyboard");
+            if (mouse) circle(TOGGLE, TO_KEYBOARD, c + 8, 65, 6, "keyboard");
         } else {
             circle(BUTTON, PadState.SELECT, c - 17, 37, 6, sw ? "minus" : "view");
             circle(BUTTON, PadState.START, c + 17, 37, 6, sw ? "plus" : "menu");
@@ -83,9 +85,100 @@ final class PadLayout {
                 circle(BUTTON, PadState.HOME, c + 9, 55, 6.5f, "home");
             } else circle(BUTTON, PadState.HOME, c, 53, 7.5f, "home");
             // No such button on these controllers, so here it is only a mouse.
-            if (mouse) circle(TOGGLE, 0, c, 33, 6, "keyboard");
+            if (mouse) circle(TOGGLE, TO_KEYBOARD, c, 33, 6, "keyboard");
             if (mouse) rect(TOUCHPAD, 0, c, 80, Math.min((w - 152) / 2 - 2, 26), 15, "MOUSE");
         }
+    }
+
+    /** Large sticks, with a big fire button beside the aiming thumb and sprint above the moving one. */
+    private void shooter() {
+        rect(TRIGGER_L, PadState.L2, 19, 11, 14, 8, top(0));
+        rect(BUTTON, PadState.L1, 49, 11, 13, 8, top(2));
+        rect(BUTTON, PadState.R1, w - 19, 11, 14, 8, top(3));
+        rect(BUTTON, PadState.R3, w - 49, 11, 13, 8, ps ? "R3" : "RS");
+        circle(BUTTON, PadState.L3, 13, 30, 7.5f, ps ? "L3" : "LS");
+        circle(STICK_L, 0, 31, 60, 20, "");
+        circle(DPAD, 0, 66, 81, 12, "");
+        circle(STICK_R, 0, w - 58, 75, 19, "");
+        circle(TRIGGER_R, PadState.R2, w - 18, 81, 13, top(1));
+        face(w - 24, 45, 11, 6.8f);
+        centre(47, 7);
+    }
+
+    /** Tall analog pedals on the right and a wide steering stick on the left. */
+    private void racing() {
+        rect(BUTTON, PadState.L1, 19, 11, 14, 8, top(2));
+        rect(BUTTON, PadState.R1, w - 19, 11, 14, 8, top(3));
+        rect(BUTTON, PadState.L3, 49, 11, 13, 8, ps ? "L3" : "LS");
+        rect(BUTTON, PadState.R3, w - 49, 11, 13, 8, ps ? "R3" : "RS");
+        circle(STICK_L, 0, 32, 60, 22, "");
+        circle(DPAD, 0, 68, 81, 12, "");
+        rect(PEDAL_R, PadState.R2, w - 17, 61, 13, 34, top(1));
+        rect(PEDAL_L, PadState.L2, w - 46, 68, 13, 27, top(0));
+        face(w - 77, 78, 9.6f, 5.8f);
+        centre(47, 7);
+    }
+
+    /** Big D-pad and an eight-button arcade panel. Thumbs can press two neighbours together. */
+    private void fighting() {
+        rect(BUTTON, PadState.L3, 19, 11, 14, 8, ps ? "L3" : "LS");
+        rect(BUTTON, PadState.R3, w - 19, 11, 14, 8, ps ? "R3" : "RS");
+        circle(DPAD, 0, 34, 58, 24, "");
+        String[] f = faceLabels();
+        int[] masks = {PadState.WEST, PadState.NORTH, PadState.R1, PadState.L1,
+                PadState.SOUTH, PadState.EAST, PadState.R2, PadState.L2};
+        String[] names = {f[2], f[3], top(3), top(2), f[0], f[1], top(1), top(0)};
+        float[] rise = {4, 0, 0, 2};
+        for (int i = 0; i < 8; i++)
+            circle(FACE, masks[i], w - 73 + 20.5f * (i % 4), (i < 4 ? 44 : 67) + rise[i % 4], 9.3f, names[i]);
+        centre(90, 7);
+    }
+
+    /** Oversized D-pad and face buttons for 2D and classic games. */
+    private void retro() {
+        shoulders();
+        circle(DPAD, 0, 33, 59, 23, "");
+        face(w - 34, 59, 17, 11);
+        centre(59, 14);
+    }
+
+    private void shoulders() {
+        rect(TRIGGER_L, PadState.L2, 19, 11, 14, 8, top(0));
+        rect(TRIGGER_R, PadState.R2, w - 19, 11, 14, 8, top(1));
+        rect(BUTTON, PadState.L1, 49, 11, 13, 8, top(2));
+        rect(BUTTON, PadState.R1, w - 49, 11, 13, 8, top(3));
+    }
+
+    private void face(float x, float y, float apart, float r) {
+        String[] f = faceLabels();
+        circle(FACE, PadState.SOUTH, x, y + apart, r, f[0]);
+        circle(FACE, PadState.EAST, x + apart, y, r, f[1]);
+        circle(FACE, PadState.WEST, x - apart, y, r, f[2]);
+        circle(FACE, PadState.NORTH, x, y - apart, r, f[3]);
+    }
+
+    /** One row of small system buttons, and the touchpad at the given height. */
+    private void centre(float padY, float padHalf) {
+        int count = 3 + (mouse ? 1 : 0) + (sw ? 1 : 0);
+        float x = c - (count - 1) * 6.5f, y = 31;
+        circle(BUTTON, PadState.SELECT, x, y, 5.5f, sw ? "minus" : ps ? "share" : "view"); x += 13;
+        if (sw) { rect(BUTTON, PadState.EXTRA, x, y, 5.2f, 5.2f, "capture"); x += 13; }
+        if (mouse) { circle(TOGGLE, TO_KEYBOARD, x, y, 5.5f, "keyboard"); x += 13; }
+        circle(BUTTON, PadState.HOME, x, y, 5.5f, "home"); x += 13;
+        circle(BUTTON, PadState.START, x, y, 5.5f, sw ? "plus" : "menu");
+        float half = Math.min(16 + (w - 178) / 3, 26);
+        if (ps) rect(mouse ? TOUCHPAD : BUTTON, PadState.EXTRA, c, padY, half, padHalf, "PAD");
+        else if (mouse) rect(TOUCHPAD, 0, c, padY, half, padHalf, "MOUSE");
+    }
+
+    private String top(int i) {
+        return (ps ? new String[]{"L2", "R2", "L1", "R1"}
+                : sw ? new String[]{"ZL", "ZR", "L", "R"} : new String[]{"LT", "RT", "LB", "RB"})[i];
+    }
+
+    private String[] faceLabels() {
+        return ps ? new String[]{"cross", "circle", "square", "triangle"}
+                : sw ? new String[]{"B", "A", "Y", "X"} : new String[]{"A", "B", "X", "Y"};
     }
 
     /** Label, USB key code, width. A label like "! 1" shows the Shift symbol above. The key rows are 15 wide. */
@@ -115,7 +208,9 @@ final class PadLayout {
         float padTop = 2 * unit, padBottom = top - 1.5f * unit;
         float padY = (padTop + padBottom) / 2, padHalf = (padBottom - padTop) / 2;
         items.add(new Item(TOUCHPAD, 0, width / 2, padY, width * 0.27f, padHalf, false, "MOUSE"));
-        items.add(new Item(TOGGLE, 0, width * 0.89f, padY, width * 0.09f, Math.min(padHalf, 10 * unit), false, "Controller"));
+        float half = padHalf / 2 - 0.5f * unit;
+        items.add(new Item(TOGGLE, TO_TOUCH, width * 0.89f, padTop + half, width * 0.09f, half, false, "Touchpad"));
+        items.add(new Item(TOGGLE, TO_PAD, width * 0.89f, padBottom - half, width * 0.09f, half, false, "Controller"));
         for (int r = 0; r < ROWS.length; r++) {
             float x = edge, y = top + (r + 0.5f) * rowHeight;
             for (int k = 0; k < ROWS[r].length; k += 3) {
@@ -125,6 +220,19 @@ final class PadLayout {
                 x += wide;
             }
         }
+    }
+
+    /** Whole-screen touchpad, with room for three- and four-finger gestures. */
+    private void touchpad(float width, float height) {
+        float edge = 2 * unit, bar = 14 * unit, clicks = 15 * unit, gap = 1.5f * unit;
+        items.add(new Item(TOGGLE, TO_KEYBOARD, width * 0.67f, edge + bar / 2, width * 0.1f, bar / 2, false, "Keyboard"));
+        items.add(new Item(TOGGLE, TO_PAD, width * 0.89f, edge + bar / 2, width * 0.1f, bar / 2, false, "Controller"));
+        float top = edge + bar + gap, bottom = height - edge - clicks - gap;
+        items.add(new Item(TOUCHPAD, 0, width / 2, (top + bottom) / 2, width / 2 - edge, (bottom - top) / 2, false, ""));
+        float y = height - edge - clicks / 2, side = (width - 2 * edge) * 0.4f, mid = width - 2 * edge - 2 * side;
+        items.add(new Item(CLICK, PadState.LEFT_CLICK, edge + side / 2, y, side / 2 - gap / 2, clicks / 2, false, "Left"));
+        items.add(new Item(CLICK, PadState.MIDDLE_CLICK, width / 2, y, mid / 2 - gap / 2, clicks / 2, false, "Middle"));
+        items.add(new Item(CLICK, PadState.RIGHT_CLICK, width - edge - side / 2, y, side / 2 - gap / 2, clicks / 2, false, "Right"));
     }
 
     private void rect(int kind, int mask, float x, float y, float hw, float hh, String label) {

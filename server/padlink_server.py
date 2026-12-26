@@ -14,10 +14,10 @@ import socket
 import struct
 import time
 
-PORT, HEAD = 47820, b"PL\x03"
+PORT, HEAD = 47820, b"PL\x04"
 INPUT, FIND, FOUND, RUMBLE, ACK, BYE = 1, 2, 3, 4, 5, 6
 OK, BAD_PIN, FULL, NO_DRIVER = 0, 1, 2, 3
-BODY = struct.Struct("<iIIBBhhhhBiiiBB6s")
+BODY = struct.Struct("<iIIBBhhhhBiiiiBB6s")
 MAX_PADS, QUIET_RELEASE, QUIET_REMOVE = 4, 0.5, 10.0
 
 NAMES = ("SOUTH EAST WEST NORTH L1 R1 L2 R2 SELECT START HOME L3 R3 UP DOWN LEFT RIGHT EXTRA").split()
@@ -56,8 +56,11 @@ class TestMouse:
     def wheel(self, amount):
         print(f"Mouse wheel {amount}", flush=True)
 
-    def button(self, right, down):
-        print(f"Mouse {'right' if right else 'left'} {'down' if down else 'up'}", flush=True)
+    def pan(self, amount):
+        print(f"Mouse pan {amount}", flush=True)
+
+    def button(self, which, down):
+        print(f"Mouse {('left', 'right', 'middle')[which]} {'down' if down else 'up'}", flush=True)
 
 
 class TestKeys:
@@ -72,7 +75,8 @@ class NoKeys:
 class NoMouse:
     def move(self, dx, dy): pass
     def wheel(self, amount): pass
-    def button(self, right, down): pass
+    def pan(self, amount): pass
+    def button(self, which, down): pass
 
 
 class _MouseInput(ctypes.Structure):
@@ -120,8 +124,11 @@ class WindowsMouse:
     def wheel(self, amount):
         self._send(0x0800, data=amount)
 
-    def button(self, right, down):
-        self._send((0x0008 if down else 0x0010) if right else (0x0002 if down else 0x0004))
+    def pan(self, amount):
+        self._send(0x1000, data=amount)
+
+    def button(self, which, down):
+        self._send(((0x0002, 0x0004), (0x0008, 0x0010), (0x0020, 0x0040))[which][0 if down else 1])
 
 
 class RealPad:
@@ -236,9 +243,9 @@ class Server:
             print(f"Disconnected: {addr[0]}", flush=True)
 
     def hold(self, s, buttons):
-        for bit in (1, 2):
-            if (s.held ^ buttons) & bit:
-                self.mouse.button(bit == 2, bool(buttons & bit))
+        for which in range(3):
+            if (s.held ^ buttons) >> which & 1:
+                self.mouse.button(which, bool(buttons >> which & 1))
         s.held = buttons
 
     def type(self, s, mods, codes):
@@ -257,11 +264,13 @@ class Server:
     def pointer(self, s, totals, buttons):
         """The phone sends running totals; act on what changed since the last packet."""
         if s.totals:
-            dx, dy, wheel = (max(-3000, min(3000, n - o)) for n, o in zip(totals, s.totals))
+            dx, dy, wheel, pan = (max(-3000, min(3000, n - o)) for n, o in zip(totals, s.totals))
             if dx or dy:
                 self.mouse.move(dx, dy)
             if wheel:
                 self.mouse.wheel(wheel)
+            if pan:
+                self.mouse.pan(pan)
         s.totals = totals
         self.hold(s, buttons)
 
@@ -281,7 +290,7 @@ class Server:
             if addr in self.sessions and struct.unpack("<i", body)[0] == self.pin:
                 self.drop(addr)
         elif kind == INPUT and len(body) == BODY.size:
-            pin, seq, b, lt, rt, lx, ly, rx, ry, ps, mx, my, wheel, held, mods, codes = BODY.unpack(body)
+            pin, seq, b, lt, rt, lx, ly, rx, ry, ps, mx, my, wheel, pan, held, mods, codes = BODY.unpack(body)
             s = self.sessions.get(addr)
             if s is None or pin != self.pin:
                 if not self.check_pin(pin, addr[0]):
@@ -309,7 +318,7 @@ class Server:
                 s.seq = seq
                 s.pad.apply(b, lt, rt, lx, ly, rx, ry)
                 self.type(s, mods, codes)
-                self.pointer(s, (mx, my, wheel), held)
+                self.pointer(s, (mx, my, wheel, pan), held)
             self.send(addr, ACK, struct.pack("<IB", seq, OK))
 
 

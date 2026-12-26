@@ -35,9 +35,18 @@ public class MainActivity extends Activity {
     private static final int ACCENT = Color.parseColor("#F2B84B"), DARK = Color.parseColor("#12151C");
     private static final int WARN = Color.parseColor("#FF9A90");
 
+    private static final String[] GAME_HELP = {
+            "Every button, placed like the real controller.",
+            "Bigger sticks, with a large fire button beside your aiming thumb.",
+            "Tall gas and brake pedals: press high for full power, slide down to ease off. No right stick.",
+            "Big D-pad and eight arcade buttons you can press in pairs. No sticks.",
+            "Extra-large D-pad and buttons for 2D and classic games. No sticks."};
+
     private SharedPreferences prefs;
-    private final TextView[] layouts = new TextView[3], links = new TextView[2];
-    private int layout, link;
+    private final TextView[] layouts = new TextView[3], links = new TextView[2], games = new TextView[5];
+    private int layout, link, game;
+    private CheckBox tilt;
+    private TextView gameHelp;
     private EditText host, pin;
     private LinearLayout wifiBox;
     private TextView help, message, find;
@@ -47,6 +56,7 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("padlink", MODE_PRIVATE);
         layout = prefs.getInt("layout", 0);
         link = prefs.getInt("link", 0);
+        game = prefs.getInt("game", 0);
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -59,9 +69,16 @@ public class MainActivity extends Activity {
         page.addView(label("Your phone as a game controller", 15, SOFT, false));
 
         page.addView(heading("Layout"));
-        page.addView(choices(layouts, new String[]{"Xbox", "PlayStation", "Switch"}, i -> { layout = i; refresh(); }));
+        page.addView(choices(layouts, 0, new String[]{"Xbox", "PlayStation", "Switch"}, i -> { layout = i; refresh(); }));
+        page.addView(heading("Game type"));
+        page.addView(choices(games, 0, new String[]{"Standard", "Shooter", "Racing"}, i -> { game = i; refresh(); }));
+        page.addView(choices(games, 3, new String[]{"Fighting", "Retro"}, i -> { game = i; refresh(); }), below(8));
+        gameHelp = label("", 14, SOFT, false);
+        page.addView(gameHelp, below(10));
+        tilt = option("Tilt the phone to steer", "tilt", false);
+        page.addView(tilt);
         page.addView(heading("Connect with"));
-        page.addView(choices(links, new String[]{"Wi-Fi", "Bluetooth"}, i -> { link = i; refresh(); }));
+        page.addView(choices(links, 0, new String[]{"Wi-Fi", "Bluetooth"}, i -> { link = i; refresh(); }));
         help = label("", 14, SOFT, false);
         page.addView(help, below(10));
 
@@ -83,9 +100,13 @@ public class MainActivity extends Activity {
         page.addView(option("Analog triggers (slide down to press harder)", "analog", false));
 
         page.addView(option("Mouse touchpad and keyboard", "mouse", true));
-        page.addView(label("Touchpad: tap to click, two fingers to right-click or scroll, tap then drag to select. "
-                + "On the PlayStation layout, hold still for the PAD button.\n\nThe keyboard button opens a full PC keyboard. "
-                + "If you change this, unpair and pair Bluetooth devices again.", 14, SOFT, false));
+        page.addView(option("Pinch and three-finger gestures", "gestures", true));
+        page.addView(label("Touchpad: tap to click, two fingers to right-click or scroll, tap then drag to select, "
+                + "three-finger tap to middle-click. On the PlayStation layout, hold still for the PAD button.\n\n"
+                + "Gestures: pinch to zoom. Swipe three fingers up for all windows, down for the desktop, "
+                + "sideways to switch apps. Swipe four fingers sideways to switch desktops.\n\n"
+                + "The keyboard button opens a PC keyboard, and from there a full-screen touchpad.\n\n"
+                + "If you change the mouse and keyboard option, unpair and pair Bluetooth devices again.", 14, SOFT, false));
 
         message = label("", 15, WARN, false);
         page.addView(message, below(12));
@@ -100,12 +121,15 @@ public class MainActivity extends Activity {
     private void refresh() {
         for (int i = 0; i < layouts.length; i++) mark(layouts[i], i == layout);
         for (int i = 0; i < links.length; i++) mark(links[i], i == link);
+        for (int i = 0; i < games.length; i++) mark(games[i], i == game);
+        gameHelp.setText(GAME_HELP[game]);
+        tilt.setVisibility(game == PadLayout.RACING ? View.VISIBLE : View.GONE);
         wifiBox.setVisibility(link == 0 ? View.VISIBLE : View.GONE);
         help.setText(link == 0
                 ? "For Windows PCs. Run padlink_server.py on the PC first, on the same network."
                 : "For PCs, Android phones and Android TV. Nothing to install on the other device.");
         message.setText("");
-        prefs.edit().putInt("layout", layout).putInt("link", link).apply();
+        prefs.edit().putInt("layout", layout).putInt("link", link).putInt("game", game).apply();
     }
 
     private void findPc() {
@@ -211,10 +235,10 @@ public class MainActivity extends Activity {
 
     private interface Pick { void at(int index); }
 
-    private LinearLayout choices(TextView[] into, String[] names, Pick pick) {
+    private LinearLayout choices(TextView[] into, int first, String[] names, Pick pick) {
         LinearLayout row = new LinearLayout(this);
         for (int i = 0; i < names.length; i++) {
-            int index = i;
+            int index = first + i;
             TextView t = button(names[i], CARD, INK);
             t.setPadding(dp(4), dp(8), dp(4), dp(8));
             t.setSingleLine(true);
@@ -223,7 +247,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(52), 1);
             if (i > 0) p.setMarginStart(dp(8));
             row.addView(t, p);
-            into[i] = t;
+            into[index] = t;
         }
         return row;
     }
