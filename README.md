@@ -76,7 +76,7 @@ Windows blocks it in programs running as administrator unless the helper also ru
 ## Keyboard
 The keyboard button opens a full PC keyboard with a touchpad above it. Tap Shift, Ctrl or Alt once and it
 stays down for the next key, or hold it. Tap Win for the Start menu, or hold it for shortcuts such as Win+D.
-Over Wi-Fi, key presses are not encrypted: use Bluetooth to type passwords.
+Key presses are encrypted over both Bluetooth and Wi-Fi.
 
 After changing the mouse and keyboard option, remove the Bluetooth pairing on both devices and pair again.
 
