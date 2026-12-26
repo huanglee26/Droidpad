@@ -205,6 +205,7 @@ class Server:
         self.sock.bind((bind, port))
         self.sock.settimeout(0.02)
         self.lock = threading.RLock()
+        self.last_error = None
         self.streams = {}  # Bluetooth phones; pairing takes the place of the PIN
 
     def send(self, addr, kind, body=b""):
@@ -352,7 +353,9 @@ class Server:
                 try:
                     pad = self.make_pad(ps, lambda l, r: self.rumbles.put((addr, l, r)))
                 except Exception as e:
-                    print(f"Could not create a controller: {e}", flush=True)
+                    if self.last_error != str(e):  # phones ask many times a second
+                        self.last_error = str(e)
+                        print(f"Could not create a controller: {e}", flush=True)
                     self.send(addr, ACK, struct.pack("<IB", seq, NO_DRIVER))
                     return
                 s = self.sessions[addr] = Session(pad, ps)

@@ -30,6 +30,7 @@ final class Bridge {
     private volatile BluetoothServerSocket server;
     private volatile BluetoothSocket socket;
     private volatile boolean stopped;
+    private String lastNote = "";
 
     Bridge(BluetoothAdapter a, boolean playStation, Listener l) { adapter = a; this.playStation = playStation; listener = l; }
 
@@ -103,17 +104,24 @@ final class Bridge {
             while (true) {
                 byte[] p = new byte[in.readUnsignedByte()];
                 in.readFully(p);
-                if (Proto.otherVersion(p, p.length)) Link.log("The PC app is a different version. Download the newest one.");
+                if (Proto.otherVersion(p, p.length)) note("The PC app is a different version. Download the newest one.");
                 ByteBuffer b = Proto.read(p, p.length);
                 if (b == null) continue;
                 int type = b.get();
                 if (type == Proto.RUMBLE && b.remaining() >= 2) listener.onRumble(Math.max(b.get() & 255, b.get() & 255));
                 else if (type == Proto.ACK && b.remaining() >= 5) {
                     b.getInt();
-                    if (b.get() == Proto.NO_DRIVER) Link.log("The PC app couldn't create a controller");
+                    if (b.get() == Proto.NO_DRIVER) note("The PC app couldn't create a controller");
                 }
             }
         } catch (IOException closed) { close(c); }
+    }
+
+    /** The same answer arrives with every packet; one line is enough. */
+    private void note(String text) {
+        if (text.equals(lastNote)) return;
+        lastNote = text;
+        Link.log(text);
     }
 
     private static void close(java.io.Closeable c) {

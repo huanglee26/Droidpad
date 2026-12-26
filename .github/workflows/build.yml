@@ -37,7 +37,8 @@ jobs:
       - run: pip install pyinstaller==6.*
       - name: Build PadLink-PC.exe
         run: >
-          pyinstaller --noconfirm --onefile --console --name PadLink-PC --paths pc --collect-all vgamepad
+          pyinstaller --noconfirm --onefile --console --name PadLink-PC --paths pc --hidden-import vgamepad
+          --add-binary "$(cygpath -w pc/vgamepad/win/vigem/client/x64/ViGEmClient.dll);vgamepad/win/vigem/client/x64"
           --add-data "$(cygpath -w pc/ViGEmBusSetup_x64.msi);." server/padlink_server.py
       - name: Install the driver on this test machine
         shell: pwsh
