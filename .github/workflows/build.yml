@@ -3,23 +3,27 @@ on: { push: { branches: [pc-probe] } }
 jobs:
   probe:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 6
-    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025], mode: [plain-del, notify-unreg-del, notify, notify-hard] } }
+    timeout-minutes: 8
+    strategy: { fail-fast: false, matrix: { os: [windows-2025, windows-11-arm], driver: [old, new] } }
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", architecture: x64 }
       - run: |
           curl -sSfL "$(curl -sSf https://pypi.org/pypi/vgamepad/0.1.0/json | python -c "import json,sys;print([u['url'] for u in json.load(sys.stdin)['urls'] if u['packagetype']=='sdist'][0])")" -o v.tgz
           mkdir pc && tar xzf v.tgz -C pc --strip-components=1 && cp "$(find pc -iname 'ViGEmBusSetup_x64.msi' | head -1)" bus.msi
+          curl -sSf https://api.github.com/repos/nefarius/ViGEmBus/releases/latest | python -c "import json,sys;d=json.load(sys.stdin);print('RESULT',d['tag_name'],[(a['name'],a.get('digest')) for a in d['assets']]);open('u','w').write(d['assets'][0]['browser_download_url'])"
+          curl -sSfL "$(cat u)" -o bus.exe
       - shell: pwsh
         run: |
-          Start-Process msiexec -ArgumentList '/i', (Resolve-Path bus.msi), '/quiet', '/norestart' -Wait
-          Get-ChildItem C:\Windows\System32\drivers\ViGEm*,C:\Windows\System32\DriverStore\FileRepository\vigem*\*.sys,pc\vgamepad\win\vigem\client\x64\*.dll -ErrorAction SilentlyContinue | % { "$($_.Name) $($_.VersionInfo.FileVersion)" } | Tee-Object out.txt
-      - run: |
-          python tools/checks/probe.py ${{ matrix.mode }} >> out.txt 2>&1 &
-          for i in $(seq 1 25); do sleep 1; tasklist | grep -qi "python.exe" || { echo "process gone after $i s" >> out.txt; break; }; done
-          tasklist | grep -i python.exe >> out.txt || true
-          cp out.txt final.txt; sed "s/^/RESULT /" final.txt
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: "${{ matrix.os }}-${{ matrix.mode }}", path: final.txt }
+          "RESULT $((Get-CimInstance Win32_OperatingSystem).Caption)"
+          "RESULT signature $((Get-AuthenticodeSignature bus.exe).Status) $((Get-AuthenticodeSignature bus.exe).SignerCertificate.Subject)"
+          if ('${{ matrix.driver }}' -eq 'old') { $p = Start-Process msiexec -ArgumentList '/i', (Resolve-Path bus.msi), '/quiet', '/norestart' -PassThru }
+          else { $p = Start-Process ./bus.exe -ArgumentList '/exenoui', '/qn', '/norestart' -PassThru }
+          if (!$p.WaitForExit(120000)) { "RESULT installer stuck" } else { "RESULT installer $($p.ExitCode)" }
+          Get-ChildItem C:\Windows\System32\drivers\ViGEm*,C:\Windows\System32\drivers\xusb* -ErrorAction SilentlyContinue | % { "RESULT $($_.Name) $($_.VersionInfo.FileVersion)" }
+          Get-ChildItem C:\Windows\INF\xusb*,C:\Windows\INF\xinput* -ErrorAction SilentlyContinue | % { "RESULT inf $($_.Name)" }
+      - run: timeout 60 python tools/checks/probe.py 2>&1 | sed 's/^/RESULT /' || true
+      - shell: pwsh
+        run: Get-PnpDevice -PresentOnly | ? { $_.InstanceId -match 'VIGEM|VID_045E|VID_054C|ROOT\\SYSTEM' } | % { "RESULT dev $($_.Status) $($_.FriendlyName) $($_.InstanceId)" }
