@@ -4,8 +4,9 @@ Turns an Android phone (9 or newer) into a game controller with Xbox, PlayStatio
 
 | Mode | Works with | Setup on the other device |
 |---|---|---|
-| Wi-Fi | Windows PC games | Run the helper below |
-| Bluetooth | PC, Android, Android TV | None, just pair |
+| Wi-Fi | Windows PC games | Run PadLink-PC.exe |
+| Bluetooth | Windows PC games | Pair, then run PadLink-PC.exe |
+| Bluetooth | Android, Android TV, other computers | None, just pair |
 | This phone | Android games on the same phone | The free Shizuku app |
 
 It does not connect directly to Xbox, PlayStation or Switch consoles.
@@ -18,8 +19,8 @@ The app checks this repo's releases when it opens and offers newer builds. The P
 the app says so when the two don't match.
 
 ## Wi-Fi
-1. On the PC: `pip install vgamepad` and accept the ViGEmBus driver installer.
-2. Run `python padlink_server.py` and allow it through the firewall on private networks.
+1. On the PC, open `PadLink-PC.exe`. The first time, it offers to install the ViGEmBus controller driver.
+2. Allow it through the firewall on private networks.
 3. On the phone, tap **Find my PC**, enter the PIN, then **Start controller**.
 
 The PlayStation layout appears as a DualShock 4; the others appear as an Xbox 360 controller.
@@ -64,7 +65,8 @@ After changing the mouse and keyboard option, remove the Bluetooth pairing on bo
 
 ## Bluetooth
 Start, choose **Pair a new device**, then pair from the other device's Bluetooth settings.
-It is a generic gamepad: on a PC, use Steam Input for games that only accept Xbox controllers.
+On Windows, also run `PadLink-PC.exe`: the phone connects to it over Bluetooth and games see an Xbox 360 controller.
+Without it, Windows only gets a generic gamepad, plus the mouse and keyboard.
 If the two devices were paired before, unpair on both first: computers remember what a phone could do when it was paired.
 On Windows, check it in `joy.cpl`. **Connection details** in the app shows a log to copy when something fails.
 

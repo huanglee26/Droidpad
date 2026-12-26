@@ -79,7 +79,22 @@ want_input = dict(b=1 | 1 << 4 | 1 << 13, lt=200, lx=-32767, ry=12000)
 expect("A + LB + up, trigger and sticks", shows(buttons=0x1000 | 0x0100 | 0x0001, lt=200, lx=-32767, ry=12000))
 want_input = {}
 expect("everything released", shows(buttons=0, lt=0, lx=0, ry=0))
-if "not available" in "".join(output) or "Traceback" in "".join(output):
-    print("note: see output above")
+point = (ctypes.c_long * 2)()
+ctypes.windll.user32.SetCursorPos(200, 200)
+send()
+
+
+def mouse():
+    global seq
+    seq += 1
+    phone.sendto(b"PL\x04\x01" + struct.pack("<iIIBBhhhhBiiiiBB6s", pin, seq, 0, 0, 0, 0, 0, 0, 0, 0,
+                                             60, 40, 0, 0, 0, 0, bytes(6)), ("127.0.0.1", 47820))
+    ctypes.windll.user32.GetCursorPos(point)
+    return point[0] > 200 and point[1] > 200
+
+
+expect("mouse moves", mouse)
+if "isn\'t available" in "".join(output) or "Traceback" in "".join(output):
+    print("note: this machine has no Bluetooth, or an error is shown above")
 stop()
 print("Windows checks passed")

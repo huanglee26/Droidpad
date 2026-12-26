@@ -205,7 +205,7 @@ class Server:
         self.sock.bind((bind, port))
         self.sock.settimeout(0.02)
         self.lock = threading.RLock()
-        self.last_error = None
+        self.last_error, self.retry_at = None, 0.0
         self.streams = {}  # Bluetooth phones; pairing takes the place of the PIN
 
     def send(self, addr, kind, body=b""):
@@ -349,11 +349,16 @@ class Server:
                 if len(self.sessions) >= MAX_PADS:
                     self.send(addr, ACK, struct.pack("<IB", seq, FULL))
                     return
+                if time.monotonic() < self.retry_at:
+                    self.send(addr, ACK, struct.pack("<IB", seq, NO_DRIVER))
+                    return
                 ps = 0 if self.force_xbox else ps
                 try:
                     pad = self.make_pad(ps, lambda l, r: self.rumbles.put((addr, l, r)))
                 except Exception as e:
-                    if self.last_error != str(e):  # phones ask many times a second
+                    # Phones ask many times a second; hammering the driver can hang it.
+                    self.retry_at = time.monotonic() + 5
+                    if self.last_error != str(e):
                         self.last_error = str(e)
                         print(f"Could not create a controller: {e}", flush=True)
                     self.send(addr, ACK, struct.pack("<IB", seq, NO_DRIVER))
@@ -448,8 +453,17 @@ def bluetooth_loop(server):
 
 # ---- controller driver ----
 
-def driver_works():
-    """vgamepad connects to the driver when it is imported."""
+def driver_works(patience=0):
+    """vgamepad connects to the driver when it is imported. Just after setup it can need some seconds."""
+    end = time.monotonic() + patience
+    while not _driver_answers():
+        if time.monotonic() >= end:
+            return False
+        time.sleep(1)
+    return True
+
+
+def _driver_answers():
     try:
         import vgamepad
         return bool(vgamepad)
@@ -460,22 +474,33 @@ def driver_works():
         return False
 
 
-def ensure_driver(ask_user=True):
+def run_as_admin(program, *options):
+    """Opens the usual Windows permission prompt and waits until the program is done."""
+    quoted = str(program).replace("'", "''")
+    extra = " -ArgumentList " + ",".join(f"'{o}'" for o in options) if options else ""
+    subprocess.call(["powershell", "-NoProfile", "-Command",
+                     f"Start-Process -FilePath '{quoted}' -Verb RunAs -Wait{extra}"])
+
+
+def ensure_driver(ask_user=True, quiet=False):
     """Offers to install the bundled ViGEmBus driver, which is what creates the Xbox controller."""
     if driver_works():
         return True
-    if not ask_user:
-        return False
-    setup = pathlib.Path(getattr(sys, "_MEIPASS", ".")) / "ViGEmBusSetup_x64.msi"
+    setup = pathlib.Path(getattr(sys, "_MEIPASS", ".")) / "ViGEmBus_1.22.0_x64_x86_arm64.exe"
     if not setup.exists():
         print("The controller driver is missing. Install it with: pip install vgamepad", flush=True)
+        return False
+    if quiet:
+        run_as_admin(setup, "/exenoui", "/qn", "/norestart")
+        return driver_works(20)
+    if not ask_user:
         return False
     ask = ctypes.windll.user32.MessageBoxW
     if ask(None, "PadLink needs the free ViGEmBus driver to create an Xbox controller.\n\nInstall it now?",
            "PadLink", 0x04 | 0x20 | 0x40000) != 6:
         return False
-    subprocess.call(["msiexec", "/i", str(setup)])
-    if driver_works():
+    run_as_admin(setup)
+    if driver_works(20):
         return True
     ask(None, "The driver isn't ready yet. Restart this PC, then open PadLink-PC again.", "PadLink", 0x30 | 0x40000)
     return False
@@ -497,9 +522,10 @@ def main():
     p.add_argument("--xbox", action="store_true", help="always act as an Xbox controller")
     p.add_argument("--pad-only", action="store_true", help="ignore the phone's touchpad and keyboard")
     p.add_argument("--no-setup", action="store_true", help="don't offer to install the driver")
+    p.add_argument("--quiet-setup", action="store_true", help="install the driver without questions if it is missing")
     p.add_argument("--test", action="store_true", help="print input instead of creating a controller")
     args = p.parse_args()
-    if os.name == "nt" and not args.test and not ensure_driver(not args.no_setup):
+    if os.name == "nt" and not args.test and not ensure_driver(not args.no_setup, args.quiet_setup):
         print("Without the driver, games can't see a controller.", flush=True)
     pin = 100000 + secrets.randbelow(900000)
     if args.pad_only:

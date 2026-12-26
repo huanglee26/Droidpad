@@ -21,39 +21,33 @@ jobs:
         with: { name: apk, path: PadLink.apk }
 
   pc:
-    runs-on: windows-latest
-    timeout-minutes: 8
+    # Windows 11, because Windows Server has no Xbox controller driver. x64 Python makes an exe for normal PCs.
+    runs-on: windows-11-arm
+    timeout-minutes: 12
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      # Unpacked by hand: installing vgamepad opens the driver's setup window, which nobody can click here.
-      - name: Get vgamepad and its driver
+        with: { python-version: "3.12", architecture: x64 }
+      # Unpacked by hand: installing vgamepad opens an old driver's setup window, which nobody can click here.
+      - name: Get vgamepad and the controller driver
         run: |
           curl -sSfL "$(curl -sSf https://pypi.org/pypi/vgamepad/0.1.0/json | python -c "import json,sys;print([u['url'] for u in json.load(sys.stdin)['urls'] if u['packagetype']=='sdist'][0])")" -o vgamepad.tar.gz
           mkdir pc && tar xzf vgamepad.tar.gz -C pc --strip-components=1
-          find pc -iname "*.msi" -o -iname "*.dll" -o -iname "LICENSE*"
-          cp "$(find pc -iname 'ViGEmBusSetup_x64.msi' | head -1)" pc/ViGEmBusSetup_x64.msi
+          curl -sSfL https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -o pc/ViGEmBus_1.22.0_x64_x86_arm64.exe
+      - name: Check that the driver is signed by its maker
+        shell: pwsh
+        run: |
+          $s = Get-AuthenticodeSignature pc/ViGEmBus_1.22.0_x64_x86_arm64.exe
+          if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'O=Nefarius Software Solutions') { throw 'Unexpected driver file' }
       - run: pip install pyinstaller==6.*
       - name: Build PadLink-PC.exe
         run: >
           pyinstaller --noconfirm --onefile --console --name PadLink-PC --paths pc --hidden-import vgamepad
           --add-binary "$(cygpath -w pc/vgamepad/win/vigem/client/x64/ViGEmClient.dll);vgamepad/win/vigem/client/x64"
-          --add-data "$(cygpath -w pc/ViGEmBusSetup_x64.msi);." server/padlink_server.py
-      - name: Install the driver on this test machine
-        shell: pwsh
-        run: |
-          $p = Start-Process msiexec -ArgumentList '/i', (Resolve-Path pc/ViGEmBusSetup_x64.msi), '/quiet', '/norestart', '/l*', 'driver.log' -Wait -PassThru
-          "msiexec: $($p.ExitCode)"
-          Get-PnpDevice -FriendlyName '*ViGEm*', '*Virtual Gamepad*' -ErrorAction SilentlyContinue | Format-Table -Auto
-      - name: Does the driver answer without the exe?
-        run: |
-          cd pc && python -c "import vgamepad as v,time; g=v.VX360Gamepad(); g.update(); print('driver answers')" || true
-          cd .. && powershell -c "pnputil /enum-devices /class System | Select-String -Context 1,5 -Pattern 'igem'" || true
-          powershell -c "Get-Content driver.log -Tail 15" || true
-      - run: python tools/checks/windows_test.py dist/PadLink-PC.exe --no-setup
-        timeout-minutes: 3
+          --add-data "$(cygpath -w pc/ViGEmBus_1.22.0_x64_x86_arm64.exe);." server/padlink_server.py
+      - run: python tools/checks/windows_test.py dist/PadLink-PC.exe --quiet-setup
+        timeout-minutes: 4
       - uses: actions/upload-artifact@v4
         with: { name: pc, path: dist/PadLink-PC.exe }
 

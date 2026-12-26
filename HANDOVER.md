@@ -20,15 +20,21 @@ matter more than source code.
 | Android build | Works on GitHub Actions |
 | Touch, layouts, gestures, keyboard | Pass simulated checks on 8 screen sizes; feel not confirmed on a phone |
 | Wi-Fi | App code tested against the real helper, printing mode only; never run on Windows |
-| Virtual controller, mouse and key injection | Never run on Windows |
-| Bluetooth | **Owner reported it doesn't work in an early build.** Build 3 has a likely fix, not confirmed |
+| Virtual Xbox controller and mouse on Windows | Tested on every push on a real Windows 11 machine, through XInput |
+| Bluetooth channel to the PC app | Both ends pass a joint check over TCP; the Windows Bluetooth calls never ran with a real phone |
+| Bluetooth | Pairs and connects to an ROG Ally X (Windows 11). Mouse and keyboard work; the plain gamepad isn't seen by Steam |
 | Auto-update | Never run on a phone |
 | This phone mode (Shizuku) | Compiles; app side and mapping pass simulated checks. The native uinput code has never run on a phone |
 | Gyro aiming | Maths checked; directions and speed never felt on a phone |
 | Real controller through the phone | Mapping and setup pass simulated checks; never tried with a real controller |
 
-### The Bluetooth report
-The report was only "Bluetooth controller doesnt work": no phone model, target device or error. Build 3 changed:
+### Bluetooth and Steam
+The owner tested build 3 or later on an ROG Ally X with Steam: connected, mouse and keyboard fine, no controller.
+Why Steam skips the plain gamepad isn't known; nobody has checked `joy.cpl`. `Bridge` avoids the question: a second
+Bluetooth channel feeds `PadLink-PC.exe`, which creates a real Xbox 360 controller. While it is connected, the plain
+gamepad stays neutral so nothing is pressed twice.
+
+Earlier connection fixes, from build 3:
 - `PadService`, a foreground service. Android drops the gamepad role when the app isn't in front, and a pairing pop-up is enough.
 - The phone calls `connect()` after pairing, and retries.
 - A new session no longer collides with one that is still closing.
@@ -63,9 +69,10 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the
 | `ControllerMap`, `Learner` | Button mapping, and the logic behind `ControllerSetupActivity`. No Android classes |
 | `Link` | Base for connections; also keeps the log |
 | `BluetoothLink`, `HidReport` | Bluetooth HID: report 1 gamepad, 2 mouse, 3 keyboard |
+| `Bridge` | Bluetooth channel to the PC app, same packets as Wi-Fi with a length byte in front |
 | `WifiLink`, `Proto` | UDP to the PC, port 47820 |
 | `Updater` | Finds and installs newer GitHub releases |
-| `server/padlink_server.py` | Windows helper: ViGEm controller, SendInput mouse and keys |
+| `server/padlink_server.py` | Source of `PadLink-PC.exe`: ViGEm controller, SendInput mouse and keys |
 
 ## Rules that are easy to break
 - `Proto.java` and `padlink_server.py` must match. When the packet changes, raise the version in **both**.
@@ -74,6 +81,7 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the
 - `Link.current` is shared by both screens. `PadActivity` may only close the link it was opened for.
 - `PadState` button bits are also written out in `jni/padlink.c`.
 - `PhoneHelper` and `PhoneLink` talk with hand-written binder messages. Keep the order of fields the same in both.
+- The PC test must run on Windows 11. Windows Server can't create Xbox controllers, and repeated failures hang it.
 - Releases must stay tagged `build-N` with `PadLink.apk` attached, and `versionCode` must equal N. The updater depends on it.
 - Never lower the run number (for example by replacing the workflow file with a new one); phones would stop seeing updates.
 
@@ -94,5 +102,5 @@ works, not that Android behaves that way.
   can type and click on the PC. Encryption would be a worthwhile next step.
 
 ## Ideas not started
-Custom button positions and sizes, switching game type without disconnecting, vibration in This phone mode, a packaged `.exe` helper,
+Custom button positions and sizes, switching game type without disconnecting, vibration in This phone mode, self-update for the PC app,
 Linux helper support.
