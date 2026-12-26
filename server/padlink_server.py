@@ -1,20 +1,25 @@
 """PadLink PC helper: turns phone input into a virtual Xbox 360 or DualShock 4 controller.
 
 Easiest: run PadLink-PC.exe from the releases page; it contains everything.
-From source:    pip install vgamepad      (accept the ViGEmBus driver installer)
+From source:    pip install vgamepad cryptography      (accept the ViGEmBus driver installer)
                 python padlink_server.py
-Phones connect over Wi-Fi with the PIN, or by themselves over Bluetooth once paired and in Bluetooth mode.
+Over the network a phone pairs once with a PIN, then connects by itself. Everything is encrypted.
+Phones paired over Bluetooth connect by themselves when PadLink is in Bluetooth mode.
 Options:        --xbox   always act as an Xbox controller, even with the PlayStation layout
                 --pad-only   ignore the phone's touchpad and keyboard
                 --test   print input instead of creating a controller (works on any system)
 """
 import argparse
 import ctypes
+import hashlib
+import hmac
 import ipaddress
+import json
 import os
 import pathlib
 import queue
 import secrets
+import shutil
 import socket
 import struct
 import subprocess
@@ -23,10 +28,16 @@ import threading
 import time
 import uuid
 
-PORT, HEAD = 47820, b"PL\x04"
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+PORT, HEAD = 47820, b"PL\x05"
 INPUT, FIND, FOUND, RUMBLE, ACK, BYE = 1, 2, 3, 4, 5, 6
-OK, BAD_PIN, FULL, NO_DRIVER = 0, 1, 2, 3
-BODY = struct.Struct("<iIIBBhhhhBiiiiBB6s")
+PAIR_KEY, PAIR_PIN, PAIR_DONE, HELLO, WELCOME, DATA, QUIT = 7, 8, 9, 10, 11, 12, 13
+OK, BAD_PIN, FULL, NO_DRIVER, LOCKED, UNKNOWN = 0, 1, 2, 3, 5, 6
+BODY = struct.Struct("<IIBBhhhhBiiiiBB6s")
 MAX_PADS, QUIET_RELEASE, QUIET_REMOVE = 4, 0.5, 10.0
 
 NAMES = ("SOUTH EAST WEST NORTH L1 R1 L2 R2 SELECT START HOME L3 R3 UP DOWN LEFT RIGHT EXTRA").split()
@@ -53,6 +64,82 @@ def is_private(ip):
     """Home, office and Tailscale addresses. Anything else came straight from the internet."""
     address = ipaddress.ip_address(ip)
     return address.is_private or address in TAILSCALE
+
+
+# ---- encryption; the same steps are in Secure.java ----
+
+def derive(salt, secret, purpose):
+    """HKDF-SHA256, one 32-byte block."""
+    key = hmac.new(salt, secret, hashlib.sha256).digest()
+    return hmac.new(key, purpose + b"\x01", hashlib.sha256).digest()
+
+
+def new_key():
+    """A one-time P-256 key pair: (private key, 65 public bytes)."""
+    private = ec.generate_private_key(ec.SECP256R1())
+    return private, private.public_key().public_bytes(serialization.Encoding.X962,
+                                                      serialization.PublicFormat.UncompressedPoint)
+
+
+def shared_key(private, theirs, phone_public, pc_public):
+    other = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), theirs)  # rejects invalid points
+    return derive(hashlib.sha256(phone_public + pc_public).digest(), private.exchange(ec.ECDH(), other), b"pair")
+
+
+class Channel:
+    """AES-256-GCM in both directions. Counters stop old packets from being replayed."""
+    def __init__(self, send_key, receive_key, sid):
+        self.sender, self.receiver, self.sid = AESGCM(send_key), AESGCM(receive_key), sid
+        self.sent = self.received = 0
+
+    def seal(self, plain):
+        self.sent += 1
+        count = self.sent.to_bytes(8, "big")
+        return HEAD + bytes([DATA]) + self.sid + count + self.sender.encrypt(bytes(4) + count, plain, self.sid)
+
+    def open(self, body):
+        """The message inside, or None if it is forged, damaged, repeated or late."""
+        count = int.from_bytes(body[4:12], "big")
+        if count <= self.received:
+            return None
+        try:
+            plain = self.receiver.decrypt(bytes(4) + body[4:12], body[12:], self.sid)
+        except InvalidTag:
+            return None
+        self.received = count
+        return plain
+
+
+class Phone:
+    def __init__(self, id, secret, name, guest=False):
+        self.id, self.secret, self.name, self.guest = id, secret, name, guest
+
+
+class Store:
+    """Remembered phones and settings, in the user's own profile folder."""
+    def __init__(self, folder=None):
+        base = os.environ.get("LOCALAPPDATA") or pathlib.Path.home() / ".config"
+        self.folder = pathlib.Path(folder or os.environ.get("PADLINK_HOME") or pathlib.Path(base) / "PadLink")
+        self.file = self.folder / "settings.json"
+        try:
+            self.data = json.loads(self.file.read_text("utf-8"))
+            self.phones = {bytes.fromhex(i): Phone(bytes.fromhex(i), bytes.fromhex(p["secret"]), p["name"])
+                           for i, p in self.data["phones"].items()}
+            self.id = bytes.fromhex(self.data["id"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            self.data, self.phones, self.id = {}, {}, secrets.token_bytes(8)
+
+    def save(self):
+        self.data["id"] = self.id.hex()
+        self.data["phones"] = {p.id.hex(): {"secret": p.secret.hex(), "name": p.name}
+                               for p in self.phones.values() if not p.guest}   # guests last until PadLink closes
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            part = self.file.with_suffix(".new")
+            part.write_text(json.dumps(self.data, indent=1), "utf-8")
+            part.replace(self.file)
+        except OSError as e:
+            print(f"Could not save settings: {e}", flush=True)
 
 
 class TestPad:
@@ -198,64 +285,195 @@ class RealPad:
 
 
 class Session:
-    def __init__(self, pad, kind):
+    def __init__(self, pad, kind, owner):
         self.pad, self.kind, self.seq, self.seen, self.idle = pad, kind, 0, time.monotonic(), False
+        self.owner = owner  # one-item list with the connection that currently feeds this controller
         self.totals, self.held = None, 0  # mouse
         self.keys, self.repeat, self.repeat_at = set(), None, 0.0  # keyboard
 
 
+class Link:
+    """One encrypted network connection from a phone."""
+    def __init__(self, phone, channel, nonce, welcome, addr):
+        self.phone, self.channel, self.nonce, self.welcome, self.addr = phone, channel, nonce, welcome, addr
+        self.made = time.monotonic()
+
+
+class Pairing:
+    def __init__(self, public, key, reply):
+        self.public, self.key, self.reply, self.result, self.made = public, key, reply, None, time.monotonic()
+
+
+def new_pins():
+    """(owner, guest), always different."""
+    a, b = secrets.SystemRandom().sample(range(100000, 1000000), 2)
+    return str(a), str(b)
+
+
 class Server:
-    def __init__(self, pin, make_pad, force_xbox=False, mouse=None, keys=None, allow_internet=False, port=PORT, bind="0.0.0.0"):
-        self.pin, self.make_pad, self.force_xbox = pin, make_pad, force_xbox
+    def __init__(self, pins, store, make_pad, force_xbox=False, mouse=None, keys=None, allow_internet=False,
+                 port=PORT, bind="0.0.0.0"):
+        self.pins, self.store, self.make_pad, self.force_xbox = pins, store, make_pad, force_xbox
         self.mouse, self.keys = mouse or NoMouse(), keys or NoKeys()
-        self.sessions, self.bad, self.rumbles = {}, {}, queue.SimpleQueue()
+        self.sessions, self.rumbles = {}, queue.SimpleQueue()   # by link id, or by address for Bluetooth
+        self.links, self.pairings, self.wrong, self.locked_until = {}, {}, 0, 0.0
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         if hasattr(socket, "SIO_UDP_CONNRESET"):  # Windows: ignore phones that went away
             self.sock.ioctl(socket.SIO_UDP_CONNRESET, False)
         self.sock.bind((bind, port))
         self.sock.settimeout(0.02)
         self.lock = threading.RLock()
-        self.allow_internet, self.warned = allow_internet, False
+        self.allow_internet, self.warned, self.quit = allow_internet, False, False
         self.last_error, self.retry_at = None, 0.0
-        self.streams = {}  # Bluetooth phones; pairing takes the place of the PIN
+        self.streams = {}  # Bluetooth phones; Bluetooth does its own pairing and encryption
 
-    def send(self, addr, kind, body=b""):
-        stream = self.streams.get(addr)
+    def transmit(self, addr, data):
         try:
-            if stream:
-                stream.sendall(bytes([4 + len(body)]) + HEAD + bytes([kind]) + body)
-                return
-            self.sock.sendto(HEAD + bytes([kind]) + body, addr)
+            self.sock.sendto(data, addr)
         except OSError:
             pass
 
-    def blocked(self, ip):
-        count, since = self.bad.get(ip, (0, 0))
-        if count >= 10 and time.monotonic() - since > 60:
-            self.bad.pop(ip)
-            return False
-        return count >= 10
+    def send(self, key, kind, body=b""):
+        if key in self.streams:
+            try:
+                self.streams[key].sendall(bytes([4 + len(body)]) + HEAD + bytes([kind]) + body)
+            except OSError:
+                pass
+        elif key in self.links:
+            link = self.links[key]
+            self.transmit(link.addr, link.channel.seal(bytes([kind]) + body))
 
     def step(self):
         try:
-            data, addr = self.sock.recvfrom(256)
+            data, addr = self.sock.recvfrom(512)
             if self.allow_internet or is_private(addr[0]):
-                self.receive(data, addr)
+                with self.lock:
+                    self.packet(data, addr)
             elif not self.warned:
                 self.warned = True
-                print("Ignored a connection straight from the internet. It wouldn't be encrypted, so use Tailscale "
-                      "instead.", flush=True)
+                print("Ignored a connection straight from the internet. Use Tailscale instead.", flush=True)
         except (socket.timeout, ConnectionResetError):
             pass
         with self.lock:
             self.housekeeping()
 
-    def receive(self, data, addr):
+    # ---- network phones: pairing, then encrypted links ----
+
+    def packet(self, data, addr):
+        if len(data) < 4 or data[:2] != HEAD[:2]:
+            return
+        kind, body = data[3], data[4:]
+        if data[:3] != HEAD:
+            self.transmit(addr, HEAD + bytes([ACK]))  # another version: the phone shows what to do
+        elif kind == DATA and len(body) > 28:
+            link = self.links.get(body[:4])
+            plain = link and link.channel.open(body)
+            if plain:
+                link.addr = addr   # follows a phone that moves from Wi-Fi to mobile data
+                self.handle(plain[0], plain[1:], body[:4])
+        elif kind == FIND:
+            self.transmit(addr, HEAD + bytes([FOUND]) + self.store.id + self.name())
+        elif kind == PAIR_KEY and len(body) == 65:
+            self.pair_key(body, addr)
+        elif kind == PAIR_PIN:
+            self.pair_pin(body, addr)
+        elif kind == HELLO and len(body) == 40:
+            self.hello(body, addr)
+        elif kind == QUIT and addr[0] == "127.0.0.1":
+            self.quit = True
+
+    @staticmethod
+    def name():
+        return socket.gethostname().encode()[:60]
+
+    @staticmethod
+    def addresses():
+        found = [ip for ip in (my_address(), tailscale_address()) if ip and ip != "unknown" and is_private(ip)]
+        return bytes([len(found)]) + b"".join(socket.inet_aton(ip) for ip in found)
+
+    def pair_key(self, public, addr):
+        now = time.monotonic()
+        self.pairings = {a: p for a, p in self.pairings.items() if now - p.made < 30}
+        known = self.pairings.get(addr)
+        if known and known.public == public:
+            self.transmit(addr, known.reply)   # our answer got lost
+            return
+        if len(self.pairings) >= 16:
+            return
+        try:
+            private, mine = new_key()
+            key = shared_key(private, public, public, mine)
+        except ValueError:
+            return
+        self.pairings[addr] = Pairing(public, key, HEAD + bytes([PAIR_KEY]) + mine)
+        self.transmit(addr, self.pairings[addr].reply)
+
+    def pair_pin(self, body, addr):
+        p = self.pairings.get(addr)
+        if not p:
+            return
+        if not p.result:
+            try:
+                plain = AESGCM(derive(b"phone", p.key, b"pin")).decrypt(bytes(12), body, None)
+            except InvalidTag:
+                return
+            p.result = HEAD + bytes([PAIR_DONE]) + self.check_pin(plain, p.key)
+        self.transmit(addr, p.result)
+
+    def check_pin(self, plain, key):
+        """Each try needs a fresh key exchange, and ten wrong ones pause pairing for a minute."""
+        if time.monotonic() < self.locked_until or len(plain) < 14:
+            return bytes([LOCKED])
+        pin, id, name = plain[:6], plain[6:14], plain[14:].decode("utf-8", "replace")[:40]
+        owner, guest = (hmac.compare_digest(pin, x.encode()) for x in self.pins)
+        if not owner and not guest:
+            self.wrong += 1
+            if self.wrong >= 10:
+                self.wrong, self.locked_until = 0, time.monotonic() + 60
+                print("Ten wrong PINs. Pairing is paused for a minute.", flush=True)
+            return bytes([BAD_PIN])
+        self.wrong = 0
+        phone = self.store.phones[id] = Phone(id, secrets.token_bytes(32), name, not owner)
+        self.store.save()
+        print(f"Paired: {name}{' (guest, controller only, until PadLink closes)' if phone.guest else ''}", flush=True)
+        secret = bytes([phone.guest]) + phone.secret + self.store.id + self.addresses() + self.name()
+        return bytes([OK]) + AESGCM(derive(b"pc", key, b"done")).encrypt(bytes(12), secret, None)
+
+    def hello(self, body, addr):
+        id, nonce, tag = body[:8], body[8:24], body[24:]
+        phone = self.store.phones.get(id)
+        if not phone or not hmac.compare_digest(tag, derive(nonce, phone.secret, b"hello")[:16]):
+            self.transmit(addr, HEAD + bytes([WELCOME, UNKNOWN]) + nonce)
+            return
+        for link in self.links.values():
+            if link.nonce == nonce:   # the phone asks on every address it knows
+                self.transmit(addr, link.welcome)
+                return
+        spare = [k for k, l in self.links.items() if l.phone.id == id and k not in self.sessions]
+        for k in spare[:-2]:
+            del self.links[k]
+        mine, sid = secrets.token_bytes(16), secrets.token_bytes(4)
+        to_pc = derive(nonce + mine, phone.secret, b"to pc")
+        to_phone = derive(nonce + mine, phone.secret, b"to phone")
+        head = nonce + mine + sid
+        inside = AESGCM(to_phone).encrypt(bytes(12), bytes([phone.guest]) + self.addresses() + self.name(), head)
+        welcome = HEAD + bytes([WELCOME, OK]) + head + inside
+        self.links[sid] = Link(phone, Channel(to_phone, to_pc, sid), nonce, welcome, addr)
+        self.transmit(addr, welcome)
+
+    def forget_phones(self):
         with self.lock:
-            if len(data) >= 4 and data[:3] == HEAD:
-                self.handle(data[3], data[4:], addr)
-            elif len(data) >= 4 and data[:2] == HEAD[:2]:
-                self.send(addr, ACK)  # another version: the phone shows what to do
+            for key in [k for k in self.sessions if k in self.links]:
+                self.drop(key)
+            self.links.clear()
+            self.store.phones.clear()
+            self.store.save()
+
+    def label(self, key):
+        link = self.links.get(key)
+        return link.phone.name + (" (guest)" if link.phone.guest else "") if link else key[0]
+
+    # ---- both kinds of phones ----
 
     def serve_stream(self, stream, name):
         """One Bluetooth phone: a length byte, then the same packet as over Wi-Fi. Returns when it leaves."""
@@ -268,7 +486,11 @@ class Server:
                     data = source.read(size[0]) if size else b""
                     if not size or len(data) < size[0]:
                         return
-                    self.receive(data, addr)
+                    with self.lock:
+                        if data[:3] == HEAD and len(data) >= 4:
+                            self.handle(data[3], data[4:], addr)
+                        else:
+                            self.send(addr, ACK)  # another version: the phone shows what to do
         except OSError:
             pass
         finally:
@@ -278,10 +500,12 @@ class Server:
 
     def housekeeping(self):
         while not self.rumbles.empty():
-            addr, large, small = self.rumbles.get()
-            if addr in self.sessions:
-                self.send(addr, RUMBLE, bytes([large, small]))
+            owner, large, small = self.rumbles.get()
+            if owner[0] in self.sessions:
+                self.send(owner[0], RUMBLE, bytes([large, small]))
         now = time.monotonic()
+        for key in [k for k, l in self.links.items() if k not in self.sessions and now - l.made > 20]:
+            del self.links[key]
         for addr, s in list(self.sessions.items()):
             if now - s.seen > QUIET_REMOVE:
                 self.drop(addr)
@@ -300,7 +524,8 @@ class Server:
         if s:
             self.hold(s, 0)
             self.type(s, 0, b"")
-            print(f"Disconnected: {addr[0]}", flush=True)
+            print(f"Disconnected: {self.label(addr)}", flush=True)
+            self.links.pop(addr, None)
 
     def hold(self, s, buttons):
         for which in range(3):
@@ -334,60 +559,57 @@ class Server:
         s.totals = totals
         self.hold(s, buttons)
 
-    def check_pin(self, pin, ip):
-        """Ten wrong tries lock an address out for a minute, so the PIN can't be guessed."""
-        if self.blocked(ip):
-            return False
-        if pin == self.pin:
-            self.bad.pop(ip, None)
-            return True
-        return False
+    def reconnected(self, key, ps):
+        """The same phone on a new link keeps its controller, so games don't see it leave and return."""
+        link = self.links.get(key)
+        if not link:
+            return None
+        for old in [k for k, l in self.links.items() if k != key and l.phone.id == link.phone.id and k in self.sessions]:
+            if self.sessions[old].kind != ps:
+                self.drop(old)
+                continue
+            s = self.sessions[key] = self.sessions.pop(old)
+            del self.links[old]
+            s.owner[0], s.seq, s.totals = key, 0, None
+            return s
+        return None
 
-    def handle(self, kind, body, addr):
-        if kind == FIND:
-            self.send(addr, FOUND, socket.gethostname().encode()[:100])
-        elif kind == BYE and len(body) == 4:
-            if addr in self.sessions and struct.unpack("<i", body)[0] == self.pin:
-                self.drop(addr)
+    def handle(self, kind, body, key):
+        """A message from a phone that is already trusted. key is its link id, or its address for Bluetooth."""
+        if kind == BYE:
+            self.drop(key)
         elif kind == INPUT and len(body) == BODY.size:
-            pin, seq, b, lt, rt, lx, ly, rx, ry, ps, mx, my, wheel, pan, held, mods, codes = BODY.unpack(body)
-            s = self.sessions.get(addr)
-            trusted = addr in self.streams
-            if s is None or pin != self.pin and not trusted:
-                if not trusted and not self.check_pin(pin, addr[0]):
-                    # A phone repeats its packets, so count one try per connection.
-                    count, _ = self.bad.get(addr[0], (0, 0))
-                    if getattr(self, "last_bad", None) != (addr, pin):
-                        self.last_bad = (addr, pin)
-                        self.bad[addr[0]] = (count + 1, time.monotonic())
-                    self.send(addr, ACK, struct.pack("<IB", seq, BAD_PIN))
-                    return
+            seq, b, lt, rt, lx, ly, rx, ry, ps, mx, my, wheel, pan, held, mods, codes = BODY.unpack(body)
+            ps = 0 if self.force_xbox else ps
+            s = self.sessions.get(key) or self.reconnected(key, ps)
+            if s is None:
                 if len(self.sessions) >= MAX_PADS:
-                    self.send(addr, ACK, struct.pack("<IB", seq, FULL))
+                    self.send(key, ACK, struct.pack("<IB", seq, FULL))
                     return
                 if time.monotonic() < self.retry_at:
-                    self.send(addr, ACK, struct.pack("<IB", seq, NO_DRIVER))
+                    self.send(key, ACK, struct.pack("<IB", seq, NO_DRIVER))
                     return
-                ps = 0 if self.force_xbox else ps
+                owner = [key]
                 try:
-                    pad = self.make_pad(ps, lambda l, r: self.rumbles.put((addr, l, r)))
+                    pad = self.make_pad(ps, lambda l, r: self.rumbles.put((owner, l, r)))
                 except Exception as e:
                     # Phones ask many times a second; hammering the driver can hang it.
                     self.retry_at = time.monotonic() + 5
                     if self.last_error != str(e):
                         self.last_error = str(e)
                         print(f"Could not create a controller: {e}", flush=True)
-                    self.send(addr, ACK, struct.pack("<IB", seq, NO_DRIVER))
+                    self.send(key, ACK, struct.pack("<IB", seq, NO_DRIVER))
                     return
-                s = self.sessions[addr] = Session(pad, ps)
-                print(f"Connected: {addr[0]} as {'DualShock 4' if ps else 'Xbox 360'}", flush=True)
+                s = self.sessions[key] = Session(pad, ps, owner)
+                print(f"Connected: {self.label(key)} as {'DualShock 4' if ps else 'Xbox 360'}", flush=True)
             s.seen, s.idle = time.monotonic(), False
             if seq > s.seq:  # drop late packets
                 s.seq = seq
                 s.pad.apply(b, lt, rt, lx, ly, rx, ry)
-                self.type(s, mods, codes)
-                self.pointer(s, (mx, my, wheel, pan), held)
-            self.send(addr, ACK, struct.pack("<IB", seq, OK))
+                if not (key in self.links and self.links[key].phone.guest):   # guests only get the controller
+                    self.type(s, mods, codes)
+                    self.pointer(s, (mx, my, wheel, pan), held)
+            self.send(key, ACK, struct.pack("<IB", seq, OK))
 
 
 # ---- Bluetooth on Windows ----
@@ -528,11 +750,11 @@ def tailscale_address():
     return ip if ip != "unknown" and ipaddress.ip_address(ip) in TAILSCALE else None
 
 
-def announce_tailscale(pin):
+def announce_tailscale():
     """Tailscale may be turned on after PadLink, so keep looking until it is there."""
     while not (ip := tailscale_address()):
         time.sleep(5)
-    print(f"  From another network (Tailscale): PC address {ip}   PIN {pin}\n", flush=True)
+    print(f"  From another network (Tailscale): PC address {ip}\n", flush=True)
 
 
 def my_address(towards="10.255.255.255"):
@@ -547,6 +769,101 @@ def my_address(towards="10.255.255.255"):
         s.close()
 
 
+# ---- start with Windows ----
+
+RUN_KEY, RUN_NAME = r"Software\Microsoft\Windows\CurrentVersion\Run", "PadLink"
+
+
+def starts_with_windows():
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            return bool(winreg.QueryValueEx(k, RUN_NAME)[0])
+    except OSError:
+        return False
+
+
+def set_startup(on, store):
+    """Keeps its own copy of the exe, so deleting the download doesn't break it. Needs no admin rights."""
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+        if not on:
+            try:
+                winreg.DeleteValue(k, RUN_NAME)
+            except OSError:
+                pass
+            return
+        winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ, f'"{copy_self(store)}" --startup')
+
+
+def copy_self(store):
+    mine, copy = pathlib.Path(sys.executable), store.folder / "PadLink-PC.exe"
+    if mine.resolve() != copy.resolve():
+        store.folder.mkdir(parents=True, exist_ok=True)
+        for tries in range(10):
+            try:
+                shutil.copyfile(mine, copy)   # leaves out the "downloaded from the internet" mark
+                break
+            except PermissionError:   # the PadLink we just replaced is still closing
+                if tries == 9:
+                    raise
+                time.sleep(0.5)
+    return copy
+
+
+def offer_startup(store):
+    """Asked once. Afterwards the S key changes it."""
+    if store.data.get("asked_startup") or starts_with_windows():
+        return
+    store.data["asked_startup"] = True
+    store.save()
+    text = "Start PadLink by itself when you sign in to Windows?\n\nThen your phone can connect any time this PC is on."
+    if ctypes.windll.user32.MessageBoxW(None, text, "PadLink", 0x04 | 0x20 | 0x40000) == 6:
+        set_startup(True, store)
+
+
+def open_server(*args):
+    """Starts listening. If PadLink is already open, the older one makes way."""
+    for wait in range(20):
+        try:
+            return Server(*args)
+        except OSError:
+            if wait == 0:
+                print("PadLink is already open. Taking over from it.", flush=True)
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.sendto(HEAD + bytes([QUIT]), ("127.0.0.1", PORT))
+            time.sleep(0.5)
+    sys.exit(f"Another program is using network port {PORT}, so PadLink can't start.")
+
+
+def show_status(server):
+    owner, guest = server.pins
+    print("\nPadLink is ready. Keep this window open while you play.\n\n"
+          "  Bluetooth: pair the phone, then start PadLink in Bluetooth mode. It connects by itself.\n"
+          f"  Wi-Fi:     PC address {my_address()}\n"
+          f"             PIN {owner}         your own phones: controller, mouse and keyboard. Needed once.\n"
+          f"             Guest PIN {guest}   friends: controller only, until PadLink closes.\n", flush=True)
+    if server.store.phones:
+        print("  Remembered phones: " + ", ".join(p.name for p in server.store.phones.values()), flush=True)
+
+
+def read_menu(server, frozen):
+    """One key at a time, only on Windows."""
+    import msvcrt
+    if not msvcrt.kbhit():
+        return
+    key = msvcrt.getwch().lower()
+    if key == "s" and frozen:
+        set_startup(not starts_with_windows(), server.store)
+        print(f"Start with Windows: {'on' if starts_with_windows() else 'off'}", flush=True)
+    elif key == "f":
+        server.forget_phones()
+        print("All phones forgotten. They need the PIN again.", flush=True)
+    elif key == "n":
+        server.pins = new_pins()
+        show_status(server)
+
+
 def main():
     p = argparse.ArgumentParser(description="PadLink PC helper")
     p.add_argument("--xbox", action="store_true", help="always act as an Xbox controller")
@@ -554,31 +871,55 @@ def main():
     p.add_argument("--no-setup", action="store_true", help="don't offer to install the driver")
     p.add_argument("--quiet-setup", action="store_true", help="install the driver without questions if it is missing")
     p.add_argument("--allow-internet", action="store_true",
-                   help="accept phones from public addresses; not encrypted, so avoid it")
+                   help="accept phones from public addresses")
     p.add_argument("--test", action="store_true", help="print input instead of creating a controller")
+    p.add_argument("--startup", action="store_true", help="used when Windows starts PadLink: small window, no questions")
+    p.add_argument("--set-startup", choices=("on", "off"), help="start with Windows or not, then exit")
     args = p.parse_args()
-    if os.name == "nt" and not args.test and not ensure_driver(not args.no_setup, args.quiet_setup):
+    store, frozen, windows = Store(), getattr(sys, "frozen", False), os.name == "nt"
+    if args.set_startup:
+        if not windows or not frozen:
+            sys.exit("Only PadLink-PC.exe can start with Windows.")
+        set_startup(args.set_startup == "on", store)
+        print(f"Start with Windows: {'on' if starts_with_windows() else 'off'}")
+        return
+    if args.startup and windows:
+        ctypes.windll.user32.ShowWindow(ctypes.windll.kernel32.GetConsoleWindow(), 6)   # minimised
+    ask = not (args.no_setup or args.quiet_setup or args.startup)
+    if os.name == "nt" and not args.test and not ensure_driver(ask, args.quiet_setup):
         print("Without the driver, games can't see a controller.", flush=True)
-    pin = 100000 + secrets.randbelow(900000)
     if args.pad_only:
         mouse, keys = None, None
     elif args.test:
         mouse, keys = TestMouse(), TestKeys()
     else:
-        windows = hasattr(ctypes, "WinDLL")
         mouse, keys = (WindowsMouse(), WindowsKeys()) if windows else (None, None)
-    server = Server(pin, TestPad if args.test else RealPad, args.xbox, mouse, keys, args.allow_internet)
-    if os.name == "nt":
+    server = open_server(new_pins(), store, TestPad if args.test else RealPad, args.xbox, mouse, keys,
+                         args.allow_internet)
+    store.save()
+    if windows:
         threading.Thread(target=bluetooth_loop, args=(server,), daemon=True).start()
-    print("PadLink is ready. Keep this window open while you play.\n\n"
-          "  Bluetooth: pair the phone, then start PadLink in Bluetooth mode. It connects by itself.\n"
-          f"  Wi-Fi:     PC address {my_address()}   PIN {pin}\n", flush=True)
-    threading.Thread(target=announce_tailscale, args=(pin,), daemon=True).start()
+    show_status(server)
+    if windows:
+        print(f"  Keys: {'S = start with Windows on or off, ' if frozen else ''}F = forget all phones, N = new PINs\n",
+              flush=True)
+    if windows and frozen and not args.test:
+        try:
+            if starts_with_windows():
+                copy_self(store)   # so the next start uses this version too
+            elif ask:
+                offer_startup(store)
+        except OSError as e:
+            print(f"Start with Windows couldn't be updated: {e}", flush=True)
+    threading.Thread(target=announce_tailscale, daemon=True).start()
     try:
-        while True:
+        while not server.quit:
             server.step()
+            if windows and sys.stdin and sys.stdin.isatty():
+                read_menu(server, frozen)
     except KeyboardInterrupt:
         pass
+    print("PadLink closed.", flush=True)
 
 
 if __name__ == "__main__":

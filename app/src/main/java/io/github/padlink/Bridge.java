@@ -80,7 +80,7 @@ final class Bridge {
                 synchronized (state) { now.set(state); }
                 now.mx = now.my = now.wheel = now.pan = now.mouse = now.mods = 0;   // these go over the normal link
                 now.keys = 0;
-                byte[] p = Proto.input(now, 0, ++seq, playStation), framed = new byte[p.length + 1];
+                byte[] p = Proto.input(now, ++seq, playStation), framed = new byte[p.length + 1];
                 framed[0] = (byte) p.length;
                 System.arraycopy(p, 0, framed, 1, p.length);
                 out.write(framed);

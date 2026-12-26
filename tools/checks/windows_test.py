@@ -1,13 +1,15 @@
 """Runs on a real Windows machine in GitHub Actions: starts PadLink-PC.exe, plays phone, and checks through
 Windows' own XInput that games would see the right Xbox controller. Usage: windows_test.py path/to/exe"""
 import ctypes
+import os
 import re
-import socket
-import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+
+from phone import Phone, p
 
 
 class Pad(ctypes.Structure):
@@ -48,21 +50,17 @@ def expect(what, check, seconds=8):
     sys.exit(1)
 
 
+os.environ["PADLINK_HOME"] = tempfile.mkdtemp()
 process = subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 output = []
 threading.Thread(target=lambda: [(output.append(line), print("  |", line.rstrip())) for line in process.stdout],
                  daemon=True).start()
 expect("starts and shows a PIN", lambda: "PIN" in "".join(output), 60)
-pin = int(re.search(r"PIN (\d{6})", "".join(output)).group(1))
-phone = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-seq = 0
-
-
-def send(b=0, lt=0, rt=0, lx=0, ly=0, rx=0, ry=0):
-    global seq
-    seq += 1
-    phone.sendto(b"PL\x04\x01" + struct.pack("<iIIBBhhhhBiiiiBB6s", pin, seq, b, lt, rt, lx, ly, rx, ry, 0,
-                                             0, 0, 0, 0, 0, 0, bytes(6)), ("127.0.0.1", 47820))
+pin = re.search(r" PIN (\d{6})", "".join(output)).group(1)
+phone = Phone()
+expect("pairs with the PIN", lambda: phone.pair(pin) == p.OK)
+expect("connects", lambda: phone.hello() == p.OK)
+send = phone.send
 
 
 def shows(**want):
@@ -85,10 +83,7 @@ send()
 
 
 def mouse():
-    global seq
-    seq += 1
-    phone.sendto(b"PL\x04\x01" + struct.pack("<iIIBBhhhhBiiiiBB6s", pin, seq, 0, 0, 0, 0, 0, 0, 0, 0,
-                                             60, 40, 0, 0, 0, 0, bytes(6)), ("127.0.0.1", 47820))
+    send(mx=60, my=40)
     ctypes.windll.user32.GetCursorPos(point)
     return point[0] > 200 and point[1] > 200
 
@@ -96,5 +91,38 @@ def mouse():
 expect("mouse moves", mouse)
 if "isn\'t available" in "".join(output) or "Traceback" in "".join(output):
     print("note: this machine has no Bluetooth, or an error is shown above")
+
+
+def startup(way):
+    subprocess.call([sys.argv[1], "--set-startup", way])
+    query = ["reg", "query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "PadLink"]
+    return subprocess.run(query, capture_output=True, text=True).stdout
+
+
+expect("start with Windows on", lambda: "PadLink-PC.exe\" --startup" in startup("on"), 30)
+expect("start with Windows off", lambda: "PadLink" not in startup("off"), 30)
+
+# opening it again replaces the first one, and the phone gets back in without a PIN
+second = subprocess.Popen([os.path.join(os.environ["PADLINK_HOME"], "PadLink-PC.exe"), "--startup"])
+expect("a second start takes over", lambda: process.poll() is not None, 30)
+process = second
+
+
+def back():
+    try:
+        phone.move()
+        phone.sock.settimeout(0.5)
+        if phone.hello() != p.OK:
+            return False
+    except OSError:
+        return False
+    phone.seq = 0
+    send(b=2)
+    time.sleep(0.3)
+    send(b=2)
+    return any(c.buttons == 0x2000 for c in controllers())
+
+
+expect("remembered phone reconnects without a PIN", back, 30)
 stop()
 print("Windows checks passed")

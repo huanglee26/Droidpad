@@ -2,6 +2,7 @@
 import pathlib
 import socket
 import sys
+import tempfile
 import threading
 
 sys.dont_write_bytecode = True
@@ -15,7 +16,7 @@ class Pad(p.TestPad):
         on_rumble(10, 180)
 
 
-server = p.Server(654321, Pad, mouse=p.TestMouse(), keys=p.TestKeys())
+server = p.Server(("654321", "222222"), p.Store(tempfile.mkdtemp()), Pad, mouse=p.TestMouse(), keys=p.TestKeys())
 door = socket.create_server(("127.0.0.1", 47821))  # stands in for the Bluetooth channel
 
 

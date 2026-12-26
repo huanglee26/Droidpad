@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
+      - run: pip install cryptography==50.*
       - run: tools/checks/run.sh
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.10.2" }
@@ -40,7 +41,7 @@ jobs:
         run: |
           $s = Get-AuthenticodeSignature pc/ViGEmBus_1.22.0_x64_x86_arm64.exe
           if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'O=Nefarius Software Solutions') { throw 'Unexpected driver file' }
-      - run: pip install pyinstaller==6.*
+      - run: pip install pyinstaller==6.* cryptography==50.*
       - name: Build PadLink-PC.exe
         run: >
           pyinstaller --noconfirm --onefile --console --name PadLink-PC --paths pc --hidden-import vgamepad

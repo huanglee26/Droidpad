@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compiles the app against stand-in Android classes and runs every check. Needs JDK 17+ and Python 3.
+# Compiles the app against stand-in Android classes and runs every check. Needs JDK 17+ and Python 3 with cryptography.
 # Screenshots of every layout land in build/checks/shots. Exits with an error if a check fails.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -17,6 +17,8 @@ java -Djava.awt.headless=true -Dshots="$out/shots" -cp "$out/classes" io.github.
 grep -q "Mouse move 40,-25" "$out/server.log" && grep -q "Key 04 scan 1E down" "$out/server.log"
 grep -q "Connected: Fake Bluetooth as Xbox 360" "$out/server.log" && grep -q "Xbox NORTH  LT0 RT99 L(1234,0)" "$out/server.log"
 grep -q "Disconnected: Fake Bluetooth" "$out/server.log"
+! grep -q "Key 0B" "$out/server.log"   # typed by a guest
+python3 tools/checks/net_test.py
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=server python3 - <<'PY'
 import padlink_server as p
 assert all(map(p.is_private, ["192.168.1.5", "10.0.0.2", "172.20.1.1", "127.0.0.1", "100.64.0.1", "100.127.255.1"]))

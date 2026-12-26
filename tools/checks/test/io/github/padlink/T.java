@@ -60,6 +60,15 @@ public class T {
   ok(S(l).equals("CONNECTED Xbox on PC"),"bridge status "+S(l)); l.setListener(new Link.Listener(){public void onStatus(Link.Status s,String t){}public void onRumble(int s){rum[0]=s;}});
   int n=hid.sent.size(); PadState p=new PadState();p.buttons=PadState.NORTH;p.rt=99;p.lx=1234;p.addKey(5);l.update(p);Thread.sleep(150); boolean quiet=true,key=false; for(var b:hid.sent.subList(n,hid.sent.size())){ if(b.length==9&&b[0]!=0)quiet=false; if(b.length==8&&b[2]==5)key=true; } ok(quiet&&key,"plain gamepad rests, keyboard stays"); 
   Thread.sleep(200); p.clear(); l.update(p); Thread.sleep(150); Link.replace(null); android.bluetooth.BluetoothServerSocket.port=0; Thread.sleep(200); }
+ static String[] st={""}; static int[] rm={0};
+ static WifiLink go(SavedPc pc,byte[] id,SavedPc[] kept) throws Exception { WifiLink l=new WifiLink(pc,id,true,x->kept[0]=x); st[0]=""; l.setListener(new Link.Listener(){public void onStatus(Link.Status s,String t){st[0]=s+" "+t;}public void onRumble(int s){rm[0]=s;}}); l.start(); Thread.sleep(500); return l; }
+ static void wifi(String right) throws Exception { byte[] id=Secure.random(8); String why=""; try{Pairing.run("127.0.0.1","111111",id,"Java phone");}catch(Pairing.Problem e){why=e.getMessage();} ok(why.startsWith("Wrong PIN"),"wrong pin "+why);
+  SavedPc pc=Pairing.run("127.0.0.1",right,id,"Java phone"); ok(!pc.guest&&pc.addresses.get(0).equals("127.0.0.1")&&!pc.name.isEmpty(),"paired "+pc.format());
+  pc=SavedPc.parse(pc.format()+"\nbroken|line\n").get(0); SavedPc[] kept={null}; WifiLink l=go(pc,id,kept); ok(st[0].startsWith("CONNECTED Wi-Fi"),"wifi "+st[0]); ok(rm[0]==180,"rumble");
+  PadState p=new PadState(); p.buttons=PadState.SOUTH|PadState.UP;p.lx=-32767;p.ry=1234;p.lt=200;p.mx=40;p.my=-25;p.wheel=120;p.pan=-240;p.mouse=1;p.mods=2;p.addKey(4);p.addKey(0x52); l.update(p); Thread.sleep(100); p.clear();p.mouse=0; l.update(p); Thread.sleep(100); l.stop(); Thread.sleep(100);
+  l=go(new SavedPc(pc.id,pc.secret,false,"Old name",List.of("192.0.2.77","127.0.0.1")),id,kept); ok(st[0].startsWith("CONNECTED"),"no PIN, one dead address "+st[0]); ok(kept[0]!=null&&kept[0].addresses.get(0).equals("127.0.0.1")&&!kept[0].name.equals("Old name"),"learns the address"); l.stop(); Thread.sleep(100);
+  l=go(pc,Secure.random(8),kept); ok(st[0].startsWith("ERROR The PC forgot"),"forgotten "+st[0]); l.stop(); Thread.sleep(100);
+  byte[] g=Secure.random(8); SavedPc gp=Pairing.run("127.0.0.1","222222",g,"Guest phone"); l=go(gp,g,kept); ok(gp.guest&&st[0].endsWith("guest"),"guest "+st[0]); p=new PadState();p.addKey(0x0B);p.buttons=1;l.update(p);Thread.sleep(100);l.stop();Thread.sleep(100); }
  static void away(){ for(String h:new String[]{"100.64.0.1","100.127.9.9","pc.tail1234.ts.net"}) ok(WifiLink.overTailscale(h),h); for(String h:new String[]{"100.63.0.1","100.128.0.1","192.168.1.2","100.x.1.1","my-pc"}) ok(!WifiLink.overTailscale(h),h); }
  static void gyro(){ var g=new Gyro(Gyro.STICK,1); g.gravity(0,9.8f,0); g.rotate(0,0,0.01f,.01f); ok(g.x==0&&g.y==0,"still"); g.rotate(0,-1,0,.01f); ok(g.x>.3f&&g.y==0,"turn right "+g.x); g.rotate(1,0,0,.01f); ok(g.y>.3f&&g.x==0,"tip up"); g.rotate(0,-20,0,.01f); ok(g.x==1,"full");
   var f=new Gyro(Gyro.STICK,1); f.gravity(0,0,9.8f); f.rotate(0,0,-1,.01f); ok(f.x>.3f,"turn right lying flat"); var m=new Gyro(Gyro.MOUSE,1); m.gravity(0,9.8f,0); m.rotate(0,-1,0,.01f); ok(Math.abs(m.x-9.5f)<.01f,"mouse "+m.x);
@@ -143,8 +152,7 @@ public class T {
   ok(HidReport.pack(new PadState()).length==9,"hid len"); StringBuilder sb=new StringBuilder(); for(byte b:HidReport.descriptor(true))sb.append(String.format("%02x",b)); System.out.println("DESC "+sb);
   // real wifi link to real python server
   if(a.length>0){ System.out.println("found "+WifiLink.find("127.0.0.1").size());
-   for(String pin:new String[]{"111111",a[0]}){ WifiLink l=new WifiLink("127.0.0.1",Integer.parseInt(pin),true); String[] st={""}; l.setListener(new Link.Listener(){public void onStatus(Link.Status s,String t){st[0]=s+" "+t;}public void onRumble(int s){System.out.println("RUMBLE "+s);}});
-    l.start(); Thread.sleep(400); System.out.println("status "+st[0]); ok(st[0].startsWith(pin.equals(a[0])?"CONNECTED":"ERROR Wrong PIN"),"wifi "+st[0]); PadState p=new PadState(); p.buttons=PadState.SOUTH|PadState.UP;p.lx=-32767;p.ry=1234;p.lt=200;p.mx=40;p.my=-25;p.wheel=120;p.pan=-240;p.mouse=1;p.mods=2;p.addKey(4);p.addKey(0x52); l.update(p); Thread.sleep(100); p.clear();p.mouse=0; l.update(p); Thread.sleep(100); l.stop(); Thread.sleep(100);} }
+   wifi(a[0]); }
   if(a.length>0) bridge();
   System.out.println("fails="+fails); System.exit(fails==0?0:1);
  } }

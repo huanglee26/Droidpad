@@ -9,7 +9,7 @@ For the next AI or developer working on PadLink. Last updated 26 December 2026.
 - Layouts tuned for different types of games.
 - Auto-update, and these notes.
 - A virtual Xbox controller for games on the phone itself, and gyro controls.
-- Playing from a different network than the PC.
+- Playing from a different network than the PC, with saved PCs, a guest PIN, and the PC app starting with Windows.
 - A generic or USB-C controller plugged into the phone, passed on so Xbox-only PC games accept it.
 
 The repo is called Droidpad; the app is still called PadLink. The owner works from a phone, so installable builds
@@ -23,6 +23,7 @@ matter more than source code.
 | Wi-Fi | App code tested against the real helper, printing mode only; never run on Windows |
 | Virtual Xbox controller and mouse on Windows | Tested on every push on a real Windows 11 machine, through XInput |
 | Bluetooth channel to the PC app | Both ends pass a joint check over TCP; the Windows Bluetooth calls never ran with a real phone |
+| Pairing, guests, start with Windows | Attack checks in `net_test.py`; startup and reconnect tested on Windows 11. The setup screen itself was never seen on a phone |
 | Another network | Wi-Fi mode through Tailscale. Address checks are tested; never tried over a real Tailscale link |
 | Bluetooth | Pairs and connects to an ROG Ally X (Windows 11). Mouse and keyboard work; the plain gamepad isn't seen by Steam |
 | Auto-update | Never run on a phone |
@@ -72,7 +73,8 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the
 | `Link` | Base for connections; also keeps the log |
 | `BluetoothLink`, `HidReport` | Bluetooth HID: report 1 gamepad, 2 mouse, 3 keyboard |
 | `Bridge` | Bluetooth channel to the PC app, same packets as Wi-Fi with a length byte in front |
-| `WifiLink`, `Proto` | UDP to the PC, port 47820 |
+| `WifiLink`, `Proto` | Encrypted UDP to the PC, port 47820. Greets every known address, first answer wins |
+| `Pairing`, `Secure`, `SavedPc` | Pairing with a PIN, encryption, remembered PCs |
 | `Updater` | Finds and installs newer GitHub releases |
 | `server/padlink_server.py` | Source of `PadLink-PC.exe`: ViGEm controller, SendInput mouse and keys |
 
@@ -100,10 +102,14 @@ works, not that Android behaves that way.
 ## Security
 - `app/test.keystore` is public, so its signature proves nothing. Updates are only as safe as write access to this repo.
   Before wider release, move to a private key in GitHub secrets. Everyone must then reinstall once.
-- Wi-Fi traffic isn't encrypted. The 6-digit PIN stops casual use, not someone recording the network, and the helper
-  can type and click on the PC. That is why the PC app ignores public
-  addresses and remote play goes through Tailscale, which encrypts. Keep that guard unless PadLink encrypts by itself.
+- Network link, version 5: pairing is a P-256 exchange with the PIN sent under the shared key; it yields a 32-byte secret
+  per phone. Each connection derives fresh AES-256-GCM keys from that secret and two nonces. Counters reject replays.
+  `Secure.java` and the top of `padlink_server.py` must stay identical in every step.
+- Known limit: someone actively in the middle *during pairing* could learn the PIN and pair. A PAKE would close that.
+- Guests: the PC enforces controller only, and never saves them. Don't move that check to the phone.
+- Secrets are in the app's private preferences and in `%LOCALAPPDATA%\PadLink\settings.json`.
+- The PC app ignores public addresses. Remote play goes through Tailscale. Keep both.
 
 ## Ideas not started
-Custom button positions and sizes, switching game type without disconnecting, vibration in This phone mode, self-update for the PC app,
+Custom button positions and sizes, switching game type without disconnecting, vibration in This phone mode, self-update for the PC app, a stronger pairing (PAKE),
 Linux helper support.

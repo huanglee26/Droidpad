@@ -61,7 +61,10 @@ public class MainActivity extends Activity {
     private Updater.Release newest;
     private boolean askedByHand, askedNotify;
     private EditText host, pin;
-    private LinearLayout wifiBox;
+    private LinearLayout wifiBox, pcBox, addBox;
+    private TextView forget;
+    private String chosen;       // id of the saved PC to use; empty = add a new one
+    private boolean pairing;
     private TextView help, message, find, controllers;
 
     @Override protected void onCreate(Bundle saved) {
@@ -107,15 +110,25 @@ public class MainActivity extends Activity {
 
         wifiBox = new LinearLayout(this);
         wifiBox.setOrientation(LinearLayout.VERTICAL);
-        host = field("PC address, such as 192.168.1.20", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        host.setText(prefs.getString("host", ""));
-        pin = field("PIN shown on the PC", InputType.TYPE_CLASS_NUMBER);
-        pin.setText(prefs.getString("pin", ""));
+        chosen = prefs.getString("pc", "");
+        pcBox = new LinearLayout(this);
+        pcBox.setOrientation(LinearLayout.VERTICAL);
+        wifiBox.addView(pcBox, below(12));
+        addBox = new LinearLayout(this);
+        addBox.setOrientation(LinearLayout.VERTICAL);
         find = button("Find my PC", CARD, INK);
         find.setOnClickListener(v -> findPc());
-        wifiBox.addView(find, below(12));
-        wifiBox.addView(host, below(10));
-        wifiBox.addView(pin, below(10));
+        host = field("PC address, such as 192.168.1.20", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        pin = field("PIN shown on the PC", InputType.TYPE_CLASS_NUMBER);
+        addBox.addView(find, below(10));
+        addBox.addView(host, below(10));
+        addBox.addView(pin, below(10));
+        addBox.addView(label("Needed once. The PC remembers this phone afterwards. A guest PIN only allows the controller, "
+                + "until PadLink-PC closes.", 14, SOFT, false), below(8));
+        wifiBox.addView(addBox);
+        forget = button("Forget this PC", CARD, INK);
+        forget.setOnClickListener(v -> forgetPc());
+        wifiBox.addView(forget, below(10));
         TextView away = button("Play from another network", CARD, INK);
         away.setOnClickListener(v -> showAway());
         wifiBox.addView(away, below(10));
@@ -183,6 +196,7 @@ public class MainActivity extends Activity {
         gameHelp.setText(GAME_HELP[game]);
         tilt.setVisibility(game == PadLayout.RACING ? View.VISIBLE : View.GONE);
         wifiBox.setVisibility(link == 0 ? View.VISIBLE : View.GONE);
+        showPcs();
         overlay.setVisibility(link == 2 ? View.VISIBLE : View.GONE);
         for (int i = 0; i < gyros.length; i++) mark(gyros[i], i == gyro);
         for (int i = 0; i < speeds.length; i++) mark(speeds[i], i == gyroSpeed);
@@ -208,6 +222,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        showPcs();
         showControllers();
         showRunning(link == 2 && GameService.running);
     }
@@ -215,6 +230,61 @@ public class MainActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         if (focus) showControllers();
+    }
+
+    /** One button per paired PC, plus one to add another. */
+    private void showPcs() {
+        List<SavedPc> all = SavedPc.load(prefs);
+        boolean known = false;
+        for (SavedPc p : all) known |= SavedPc.hex(p.id).equals(chosen);
+        if (!known) chosen = "";
+        pcBox.removeAllViews();
+        for (SavedPc p : all) addPcButton(p.name + (p.guest ? "  (guest)" : ""), SavedPc.hex(p.id));
+        if (!all.isEmpty()) addPcButton("Add a PC", "");
+        addBox.setVisibility(chosen.isEmpty() ? View.VISIBLE : View.GONE);
+        forget.setVisibility(chosen.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void addPcButton(String text, String id) {
+        TextView t = button(text, CARD, INK);
+        t.setPadding(dp(12), dp(8), dp(12), dp(8));
+        mark(t, id.equals(chosen));
+        t.setOnClickListener(v -> { choosePc(id); refresh(); });
+        pcBox.addView(t, below(pcBox.getChildCount() == 0 ? 0 : 8));
+    }
+
+    private void choosePc(String id) {
+        chosen = id;
+        prefs.edit().putString("pc", id).apply();
+    }
+
+    private SavedPc chosenPc() {
+        for (SavedPc p : SavedPc.load(prefs)) if (SavedPc.hex(p.id).equals(chosen)) return p;
+        return null;
+    }
+
+    private void forgetPc() {
+        SavedPc p = chosenPc();
+        if (p == null) return;
+        new AlertDialog.Builder(this).setTitle("Forget " + p.name + "?")
+                .setMessage("You will need its PIN to connect again.")
+                .setPositiveButton("Forget", (d, i) -> { SavedPc.store(prefs, p, false); choosePc(""); refresh(); })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    /** Stays the same for this install, so pairing again replaces the old entry on the PC. */
+    private byte[] phoneId() {
+        String id = prefs.getString("phoneId", "");
+        if (id.isEmpty()) {
+            id = SavedPc.hex(Secure.random(8));
+            prefs.edit().putString("phoneId", id).apply();
+        }
+        return SavedPc.bytes(id);
+    }
+
+    private void openPc(SavedPc p) {
+        SharedPreferences store = prefs;   // the link outlives this screen
+        open(new WifiLink(p, phoneId(), layout == PadLayout.PLAYSTATION, now -> SavedPc.store(store, now, true)));
     }
 
     private void showControllers() {
@@ -262,10 +332,10 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Play from another network")
                 .setMessage("Use the free Tailscale app. It links your phone and PC privately, on any Wi-Fi or mobile data.\n\n"
                         + "1. Install Tailscale on this phone and on the PC. Sign in to the same account on both and turn it on.\n"
-                        + "2. Open PadLink-PC on the PC. It shows an address starting with 100 and a PIN.\n"
-                        + "3. Type both here, then start.\n\n"
-                        + "That address also works at home. The PC must stay awake with PadLink-PC open, "
-                        + "and the PIN changes each time PadLink-PC is opened.")
+                        + "2. At home, connect to the PC once with PadLink. It then remembers both its home and Tailscale address.\n"
+                        + "3. From anywhere, choose the PC here and start.\n\n"
+                        + "Not at home now? Add the PC with the address starting with 100 that PadLink-PC shows. "
+                        + "The PC must stay awake with PadLink-PC open.")
                 .setPositiveButton("Get Tailscale", (d, i) -> startActivity(new Intent(Intent.ACTION_VIEW,
                         Uri.parse("https://play.google.com/store/apps/details?id=com.tailscale.ipn"))))
                 .setNegativeButton("Close", null).show();
@@ -312,11 +382,34 @@ public class MainActivity extends Activity {
         message.setText("");
         if (link == 1) { startBluetooth(); return; }
         if (link == 2) { startPhone(); return; }
+        SavedPc known = chosenPc();
+        if (known != null) { openPc(known); return; }
         String h = host.getText().toString().trim(), p = pin.getText().toString().trim();
         if (h.isEmpty()) { message.setText("Tap Find my PC, or type the PC's address."); return; }
         if (!p.matches("\\d{6}")) { message.setText("Enter the 6-digit PIN shown on the PC."); return; }
-        prefs.edit().putString("host", h).putString("pin", p).apply();
-        open(new WifiLink(h, Integer.parseInt(p), layout == PadLayout.PLAYSTATION));
+        if (pairing) return;
+        pairing = true;
+        start.setText("Pairing…");
+        byte[] id = phoneId();
+        new Thread(() -> {
+            SavedPc made = null;
+            String problem = "";
+            try { made = Pairing.run(h, p, id, Build.MODEL); }
+            catch (Pairing.Problem e) { problem = e.getMessage(); }
+            SavedPc done = made;
+            String why = problem;
+            if (done != null) SavedPc.store(prefs, done, true);
+            runOnUiThread(() -> {
+                pairing = false;
+                if (isFinishing() || isDestroyed()) return;
+                start.setText("Start controller");
+                if (done == null) { message.setText(why); return; }
+                pin.setText("");
+                choosePc(SavedPc.hex(done.id));
+                refresh();
+                openPc(done);
+            });
+        }).start();
     }
 
     /** Asks for each thing the phone mode needs, one at a time; the user taps Start again after each. */
