@@ -49,6 +49,13 @@ afar, use Steam Link or Moonlight.
 and optional tilt steering (no right stick). **Fighting** has a big D-pad and eight arcade buttons, and **Retro**
 an oversized D-pad and face buttons (no sticks in either).
 
+The slider button at the top of the controller switches game type while you play, without disconnecting.
+
+## Move and resize controls
+Tap the slider button and **Move and resize**, or use the button in the app. Drag a control to move it; tap one and use
+− and + to resize it. A red outline means two controls overlap. Each layout and game type keeps its own changes.
+**Reset** puts everything back.
+
 ## Games on this phone
 Creates a virtual Xbox 360 controller that every game on the phone can see. No root, but it needs
 [Shizuku](https://shizuku.rikka.app), started with Wireless debugging (again after each restart).

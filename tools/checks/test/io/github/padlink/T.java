@@ -117,8 +117,8 @@ public class T {
  }
  public static void main(String[] a) throws Exception {
   int[][] sizes={{1280,720},{1920,1080},{2160,1080},{2400,1080},{2520,1080},{1280,800},{2048,1536},{960,540}};
-  String[] n={"xbox","ps","switch","keyboard","touch"};
-  for(boolean mo:new boolean[]{false,true}) for(int gm=0;gm<5;gm++) for(int st=0;st<5;st++) for(int[] s:sizes){ PadLayout L=new PadLayout(st,gm,s[0],s[1],mo); String w=n[st]+gm+(mo?"m":"")+" "+s[0]+"x"+s[1];
+  String[] n={"xbox","ps","switch","keyboard","touch","menu"};
+  for(boolean mo:new boolean[]{false,true}) for(int gm=0;gm<5;gm++) for(int st=0;st<6;st++) for(int[] s:sizes){ PadLayout L=new PadLayout(st,gm,s[0],s[1],mo); String w=n[st]+gm+(mo?"m":"")+" "+s[0]+"x"+s[1];
    for(int i=0;i<L.items.size();i++){ var p=L.items.get(i);
      ok(p.x-p.hw>=0&&p.x+p.hw<=s[0]&&p.y-p.hh>=0&&p.y+p.hh<=s[1],w+" offscreen "+p.kind+p.label);
      for(int j=i+1;j<L.items.size();j++){ var q=L.items.get(j); boolean hit;
@@ -145,7 +145,7 @@ public class T {
        v.onTouchEvent(ev(0,0,k.x+k.hw*.6f,k.y-k.hw*.6f));v.onTouchEvent(ev(5,1,k.x+k.hw*.6f,k.y-k.hw*.6f,f.x,f.y));}
      v.onDraw(new android.graphics.Canvas(g)); javax.imageio.ImageIO.write(im,"png",new java.io.File(System.getProperty("shots")+"/"+n[st]+"_"+gm+"_"+s[0]+".png")); }
   }
-  bt(); pads(); phone(); gyro(); away();
+  Edits.run(sizes); bt(); pads(); phone(); gyro(); away();
   ok(Tilt.steer(0,9.8f,0)==0,"level");ok(Tilt.steer(-9.8f*.7071f,9.8f*.7071f,0)==1,"tilt right");float ha=Tilt.steer(9.8f*.342f,9.8f*.94f,0);ok(ha<-.4&&ha>-.55,"tilt left "+ha);
   {PadState[] g={new PadState()};PadView v=new PadView(null,0,2,false,false,true,true,x->g[0].set(x));v.onSizeChanged(2400,1080,0,0);v.setTilt(.5f);ok(g[0].lx==16384,"tilt lx");PadLayout L=new PadLayout(0,2,2400,1080,true);var k=L.items.stream().filter(z->z.kind==2).findFirst().get();v.onTouchEvent(ev(0,0,k.x-k.hw,k.y));ok(g[0].lx<-32000,"stick beats tilt");v.onTouchEvent(ev(1,0,0,0));v.releaseAll();v.setTilt(0);ok(g[0].lx==0,"tilt off");
    var gs=L.items.stream().filter(z->z.kind==12).findFirst().get();v.setTilt(.4f);v.onTouchEvent(ev(0,0,gs.x,gs.y+gs.hh*.2f));v.setStatus(Link.Status.CONNECTED,"Wi-Fi  4 ms");shot(v,new int[]{2400,1080},"race");}

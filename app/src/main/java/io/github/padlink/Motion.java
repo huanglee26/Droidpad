@@ -13,7 +13,8 @@ final class Motion implements SensorEventListener {
     private final SensorManager sensors;
     private final WindowManager windows;
     private final PadView pad;
-    private final boolean tilt;
+    private final boolean canTilt;
+    private boolean tilt;
     private final Gyro gyro;
     private float steer;
     private long last;
@@ -24,7 +25,8 @@ final class Motion implements SensorEventListener {
         windows = (WindowManager) c.getSystemService(Context.WINDOW_SERVICE);
         this.pad = pad;
         SharedPreferences p = c.getSharedPreferences("padlink", Context.MODE_PRIVATE);
-        tilt = p.getInt("game", 0) == PadLayout.RACING && p.getBoolean("tilt", false);
+        canTilt = p.getBoolean("tilt", false);
+        tilt = canTilt && p.getInt("game", 0) == PadLayout.RACING;
         int mode = p.getInt("gyro", Gyro.OFF);
         if (mode == Gyro.MOUSE && !(toPc && p.getBoolean("mouse", true))) mode = Gyro.STICK;
         gyro = new Gyro(mode, p.getInt("gyroSpeed", 1));
@@ -40,6 +42,13 @@ final class Motion implements SensorEventListener {
         if (sensors == null) return;
         if (tilt || gyro.mode != Gyro.OFF) listen(Sensor.TYPE_ACCELEROMETER, 20_000);
         if (gyro.mode != Gyro.OFF) listen(Sensor.TYPE_GYROSCOPE, 8_000);
+    }
+
+    /** The user switched game type while playing. */
+    void setGame(int game) {
+        stop();
+        tilt = canTilt && game == PadLayout.RACING;
+        start();
     }
 
     private void listen(int type, int micros) {

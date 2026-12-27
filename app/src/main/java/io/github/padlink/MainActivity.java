@@ -103,6 +103,9 @@ public class MainActivity extends Activity {
         page.addView(gameHelp, below(10));
         tilt = option("Tilt the phone to steer", "tilt", false);
         page.addView(tilt);
+        TextView move = button("Move and resize controls", CARD, INK);
+        move.setOnClickListener(v -> startActivity(new Intent(this, LayoutEditActivity.class)));
+        page.addView(move, below(10));
         page.addView(heading("Connect with"));
         page.addView(choices(links, 0, new String[]{"Wi-Fi", "Bluetooth", "This phone"}, i -> { link = i; refresh(); }));
         help = label("", 14, SOFT, false);
@@ -222,6 +225,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        int played = prefs.getInt("game", 0);   // can be switched on the controller screen
+        if (played != game) { game = played; refresh(); }
         showPcs();
         showControllers();
         showRunning(link == 2 && GameService.running);

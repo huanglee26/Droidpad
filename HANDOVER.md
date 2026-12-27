@@ -1,6 +1,6 @@
 # Handover notes
 
-For the next AI or developer working on PadLink. Last updated 26 December 2026.
+For the next AI or developer working on PadLink. Last updated 27 December 2026.
 
 ## What the owner wants
 - An Android app that works as an Xbox, PlayStation or Switch style controller over Bluetooth or Wi-Fi.
@@ -20,6 +20,7 @@ matter more than source code.
 |---|---|
 | Android build | Works on GitHub Actions |
 | Touch, layouts, gestures, keyboard | Pass simulated checks on 8 screen sizes; feel not confirmed on a phone |
+| Moving controls, switching game type while playing | Pass simulated checks on 8 screen sizes; never tried on a phone |
 | Wi-Fi | App code tested against the real helper, printing mode only; never run on Windows |
 | Virtual Xbox controller and mouse on Windows | Tested on every push on a real Windows 11 machine, through XInput |
 | Bluetooth channel to the PC app | Both ends pass a joint check over TCP; the Windows Bluetooth calls never ran with a real phone |
@@ -63,6 +64,7 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the
 | `PadActivity` | Full-screen controller, tilt steering, vibration |
 | `PadView` | Drawing, touches, touchpad gestures, sticky modifier keys |
 | `PadLayout` | Position of every control, by style and game type. No Android classes |
+| `LayoutEdits`, `LayoutStore`, `LayoutEditActivity` | Controls the user moved or resized: the data, saving it, and the editor opened from the setup screen |
 | `PadState` | One snapshot of buttons, sticks, mouse totals and keys |
 | `GameService`, `PhoneLink` | This phone mode: overlay, notification, and the app's end of the helper |
 | `PhoneHelper`, `Native`, `jni/padlink.c` | Runs as the shell user through Shizuku: uinput output, `/dev/input` reading |
@@ -83,6 +85,9 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the
 - Mouse movement is sent as running totals, so a lost packet loses nothing. Don't change it to differences.
 - Changing the HID descriptor means every paired device must be unpaired and paired again. Tell the owner.
 - `Link.current` is shared by both screens. `PadActivity` may only close the link it was opened for.
+- Moved controls are saved per style and game type, as distances from the usual place, under ids made by `PadLayout.id`.
+  Changing an id, or a control's usual place, shifts what people saved.
+- The strip at the top between the shoulder buttons holds the status and menu button. `PadLayout.place` keeps controls out.
 - `PadState` button bits are also written out in `jni/padlink.c`.
 - `PhoneHelper` and `PhoneLink` talk with hand-written binder messages. Keep the order of fields the same in both.
 - The PC test must run on Windows 11. Windows Server can't create Xbox controllers, and repeated failures hang it.
@@ -95,7 +100,7 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the
 2. Look at the screenshots in `build/checks/shots`.
 3. Push to `main`. GitHub runs the same checks, builds the APK and publishes a release. Phones then offer it as an update.
 
-Every push to `main` reaches the owner's phone, so use a branch for unfinished work.
+The owner wants to give the go-ahead before each release. Every push to `main` reaches the owner's phone, so use a branch for unfinished work.
 A new Android API call needs a matching stub in `tools/checks/stub`. The stubs prove that code compiles and that logic
 works, not that Android behaves that way.
 
@@ -111,5 +116,5 @@ works, not that Android behaves that way.
 - The PC app ignores public addresses. Remote play goes through Tailscale. Keep both.
 
 ## Ideas not started
-Custom button positions and sizes, switching game type without disconnecting, vibration in This phone mode, self-update for the PC app, a stronger pairing (PAKE),
+Pinch to resize while moving controls, vibration in This phone mode, self-update for the PC app, a stronger pairing (PAKE),
 Linux helper support.

@@ -5,36 +5,64 @@ import java.util.List;
 
 /** Where everything sits on screen for each controller style. Plain maths, no Android classes. */
 final class PadLayout {
-    static final int XBOX = 0, PLAYSTATION = 1, SWITCH = 2, KEYBOARD = 3, TOUCH = 4;
+    static final int XBOX = 0, PLAYSTATION = 1, SWITCH = 2, KEYBOARD = 3, TOUCH = 4, MENU = 5;
     static final int STANDARD = 0, SHOOTER = 1, RACING = 2, FIGHTING = 3, RETRO = 4;
-    static final int TO_PAD = 0, TO_KEYBOARD = 1, TO_TOUCH = 2, TO_HIDE = 3;
+    static final int TO_PAD = 0, TO_KEYBOARD = 1, TO_TOUCH = 2, TO_HIDE = 3, TO_MENU = 4, TO_EDIT = 5;
     static final int BUTTON = 0, FACE = 1, STICK_L = 2, STICK_R = 3, DPAD = 4, TRIGGER_L = 5, TRIGGER_R = 6, TOUCHPAD = 7,
-            TOGGLE = 8, KEY = 9, CLICK = 10, PEDAL_L = 11, PEDAL_R = 12;
+            TOGGLE = 8, KEY = 9, CLICK = 10, PEDAL_L = 11, PEDAL_R = 12, GAME = 13, TOOL = 14, NOTE = 15;
+    static final int SMALLER = 0, BIGGER = 1, RESET = 2, FINISH = 3;
+    static final String EDIT_HELP = "Drag a control to move it. Tap one, then use \u2212 and + to resize it.";
 
     static final class Item {
         final int kind, mask;
         final float x, y, hw, hh;   // centre and half size
         final boolean round;
         final String label;
+        final float scale;          // 1 unless the user resized it
         Item(int kind, int mask, float x, float y, float hw, float hh, boolean round, String label) {
+            this(kind, mask, x, y, hw, hh, round, label, 1);
+        }
+        Item(int kind, int mask, float x, float y, float hw, float hh, boolean round, String label, float scale) {
+            this.scale = scale;
             this.kind = kind; this.mask = mask; this.x = x; this.y = y;
             this.hw = hw; this.hh = hh; this.round = round; this.label = label;
         }
         boolean hit(float px, float py, float grow) {
+            if (kind == NOTE) return false;
             float dx = Math.abs(px - x), dy = Math.abs(py - y);
             if (round) return dx * dx + dy * dy <= (hw + grow) * (hw + grow);
             return dx <= hw + grow && dy <= hh + grow;
         }
     }
 
+    /** A control the user can move. The four face buttons in a diamond move as one. */
+    static final class Block {
+        final String id;
+        float left = Float.MAX_VALUE, top = Float.MAX_VALUE, right = -Float.MAX_VALUE, bottom = -Float.MAX_VALUE;
+        Block(String id) { this.id = id; }
+        void add(Item i) {
+            left = Math.min(left, i.x - i.hw); right = Math.max(right, i.x + i.hw);
+            top = Math.min(top, i.y - i.hh); bottom = Math.max(bottom, i.y + i.hh);
+        }
+        float x() { return (left + right) / 2; }
+        float y() { return (top + bottom) / 2; }
+        float hw() { return (right - left) / 2; }
+        float hh() { return (bottom - top) / 2; }
+    }
+
     final List<Item> items = new ArrayList<>();
+    /** The editing buttons, in the strip at the top that controls stay out of. */
+    final List<Item> tools = new ArrayList<>();
+    private final List<Item> usual = new ArrayList<>();
+    private final int game;
+    private final float width, height;
     final int style;
     final float unit, statusX, statusY, statusMaxWidth;
     private final float w, dy, c;
     private final boolean ps, sw, mouse;
 
     PadLayout(int style, int game, float width, float height, boolean mouse) {
-        this.style = style;
+        this.style = style; this.game = game; this.width = width; this.height = height;
         unit = Math.min(height / 100f, width / 178f);
         w = width / unit;
         c = w / 2;
@@ -44,11 +72,13 @@ final class PadLayout {
         if (style >= KEYBOARD) {
             dy = 0;
             statusX = width * 0.115f; statusY = 9 * unit; statusMaxWidth = width * 0.2f;
-            if (style == KEYBOARD) keyboard(width, height); else touchpad(width, height);
+            if (style == KEYBOARD) keyboard(width, height);
+            else if (style == TOUCH) touchpad(width, height);
+            else menu(width, height);
             return;
         }
         dy = (height / unit - 100) * 0.6f;   // tall screens: keep controls near the thumbs
-        statusX = width / 2; statusY = (dy + 9) * unit; statusMaxWidth = (w - 2 * 66) * unit;
+        statusX = (c - 6.5f) * unit; statusY = (dy + 9) * unit; statusMaxWidth = (2 * strip() - 13) * unit;
         switch (game) {
             case SHOOTER: shooter(); break;
             case RACING: racing(); break;
@@ -56,6 +86,75 @@ final class PadLayout {
             case RETRO: retro(); break;
             default: standard();
         }
+        circle(TOGGLE, TO_MENU, c + strip() - 5.5f, 9, 5.5f, "gear");
+        usual.addAll(items);
+        String[] names = {"\u2212", "+", "Reset", "Done"};
+        float gap = 1.3f, wide = (2 * strip() - 3 * gap) / 4.6f, x = c - strip();
+        for (int i = 0; i < 4; i++) {
+            float mine = i < 2 ? wide : wide * 1.3f;
+            tools.add(new Item(TOOL, i, (x + mine / 2) * unit, (9 + dy) * unit, mine / 2 * unit, 7 * unit, false, names[i]));
+            x += mine + gap;
+        }
+    }
+
+    /** Half the width of the strip between the shoulder buttons, which holds the status and the menu button. */
+    private float strip() { return Math.min(c - 64, 40); }
+
+    // ---- moved and resized controls ----
+
+    String id(Item i) {
+        if (i.kind == TOGGLE && i.mask != TO_KEYBOARD) return "";   // always reachable, so never moved
+        return i.kind == FACE && game != FIGHTING ? "face" : i.kind + "." + i.mask;
+    }
+
+    private static Block find(List<Item> in, String id, PadLayout l) {
+        Block b = new Block(id);
+        for (Item i : in) if (l.id(i).equals(id)) b.add(i);
+        return b.left > b.right ? null : b;
+    }
+
+    Block block(String id) { return find(items, id, this); }
+    Block usualBlock(String id) { return find(usual, id, this); }
+
+    /** Puts every control where the user wants it, but always on screen and clear of the top strip. */
+    void apply(LayoutEdits edits) {
+        items.clear();
+        for (Item i : usual) {
+            String id = id(i);
+            if (!edits.has(id)) { items.add(i); continue; }
+            Block b = usualBlock(id);
+            float[] at = place(b, edits.get(id));
+            float s = at[2];
+            items.add(new Item(i.kind, i.mask, at[0] + (i.x - b.x()) * s, at[1] + (i.y - b.y()) * s,
+                    i.hw * s, i.hh * s, i.round, i.label, s));
+        }
+    }
+
+    /** Centre and size of a moved control. */
+    private float[] place(Block b, int[] edit) {
+        float s = Math.min(edit[2] / 100f, 40 * unit / Math.max(b.hw(), b.hh())), hw = b.hw() * s, hh = b.hh() * s;
+        float x = Math.max(hw, Math.min(width - hw, b.x() + edit[0] * unit / 10));
+        float y = Math.max(hh, Math.min(height - hh, b.y() + edit[1] * unit / 10));
+        float top = (dy + 1) * unit, bottom = (dy + 17) * unit;
+        if (Math.abs(x - width / 2) < hw + strip() * unit && y + hh > top && y - hh < bottom) y = bottom + hh;
+        return new float[]{x, y, s};
+    }
+
+    /** Remembers where a control really ended up, so dragging past an edge doesn't build up. */
+    void move(LayoutEdits edits, String id, float x, float y, int size) {
+        Block b = usualBlock(id);
+        if (b == null) return;
+        int[] want = {Math.round((x - b.x()) / unit * 10), Math.round((y - b.y()) / unit * 10), size};
+        float[] at = place(b, want);
+        edits.put(id, Math.round((at[0] - b.x()) / unit * 10), Math.round((at[1] - b.y()) / unit * 10),
+                Math.min(size, Math.round(at[2] * 100)));
+        apply(edits);
+    }
+
+    boolean covers(Item a, Item b) {
+        if (a == b || id(a).equals(id(b))) return false;
+        if (a.round && b.round) return Math.hypot(a.x - b.x, a.y - b.y) < a.hw + b.hw;
+        return Math.abs(a.x - b.x) < a.hw + b.hw && Math.abs(a.y - b.y) < a.hh + b.hh;
     }
 
     // Every layout below is at least 178 units wide and 100 tall, and grows sideways on longer screens.
@@ -142,7 +241,10 @@ final class PadLayout {
         centre(59, 14);
     }
 
-    void addHideButton() { circle(TOGGLE, TO_HIDE, c, 9, 6, "hide"); }
+    void addHideButton() {
+        circle(TOGGLE, TO_HIDE, c, 9, 6, "hide");
+        usual.add(items.get(items.size() - 1));
+    }
 
     private void shoulders() {
         rect(TRIGGER_L, PadState.L2, 19, 11, 14, 8, top(0));
@@ -235,6 +337,19 @@ final class PadLayout {
         items.add(new Item(CLICK, PadState.LEFT_CLICK, edge + side / 2, y, side / 2 - gap / 2, clicks / 2, false, "Left"));
         items.add(new Item(CLICK, PadState.MIDDLE_CLICK, width / 2, y, mid / 2 - gap / 2, clicks / 2, false, "Middle"));
         items.add(new Item(CLICK, PadState.RIGHT_CLICK, width - edge - side / 2, y, side / 2 - gap / 2, clicks / 2, false, "Right"));
+    }
+
+    /** Game types, and the way into moving controls. */
+    private void menu(float width, float height) {
+        String[] names = {"Standard", "Shooter", "Racing", "Fighting", "Retro"};
+        float edge = 4 * unit, gap = 2 * unit, each = (width - 2 * edge + gap) / 5, tall = height * 0.12f;
+        items.add(new Item(NOTE, 0, width / 2, height * 0.21f, width / 2 - edge, 3 * unit, false, "Game type"));
+        for (int i = 0; i < 5; i++)
+            items.add(new Item(GAME, i, edge + each * (i + 0.5f) - gap / 2, height * 0.41f, (each - gap) / 2, tall, false, names[i]));
+        float half = (width - 2 * edge - gap) / 4;
+        items.add(new Item(TOGGLE, TO_EDIT, edge + half, height * 0.70f, half, tall, false, "Move and resize"));
+        items.add(new Item(TOGGLE, TO_PAD, width - edge - half, height * 0.70f, half, tall, false, "Back to controller"));
+        items.add(new Item(NOTE, 0, width / 2, height * 0.90f, width / 2 - edge, 3 * unit, false, EDIT_HELP));
     }
 
     private void rect(int kind, int mask, float x, float y, float hw, float hh, String label) {

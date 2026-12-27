@@ -37,6 +37,8 @@ public class PadActivity extends Activity implements Link.Listener, InputManager
                 prefs.getBoolean("analog", false), rumble, prefs.getBoolean("mouse", true),
                 prefs.getBoolean("gestures", true),
                 s -> { if (Link.current != null) Link.current.update(s); });
+        pad.setStore(new LayoutStore(prefs));
+        pad.setOnGame(() -> motion.setGame(prefs.getInt("game", PadLayout.STANDARD)));
         motion = new Motion(this, pad, true);
         controller = new ControllerInput(this, s -> pad.setController(s));
         inputs = (InputManager) getSystemService(INPUT_SERVICE);
@@ -102,7 +104,11 @@ public class PadActivity extends Activity implements Link.Listener, InputManager
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         if (!focus && controller != null) controller.reset();
-        if (focus) getWindow().getDecorView().setSystemUiVisibility(
+        if (focus) fillScreen(this);
+    }
+
+    static void fillScreen(Activity a) {
+        a.getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);

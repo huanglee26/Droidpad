@@ -31,13 +31,21 @@ final class PadView extends View {
     private final RectF rect = new RectF();
     private final Path path = new Path();
     private final int style;
+    private int game, view = PadLayout.TO_PAD, viewWidth, viewHeight;
     private final boolean analogTriggers, haptics;
     private final Listener listener;
-    private PadLayout layout, padLayout, keyLayout, touchLayout;
+    private PadLayout layout, padLayout, keyLayout, touchLayout, menuLayout;
+    // Moving and resizing controls
+    private LayoutStore store;
+    private LayoutEdits edits = new LayoutEdits();
+    private String selected = "";
+    private boolean dragged, resetAsked, changed;
+    private int dragFinger = -1;
+    private float grabX, grabY, downX, downY;
+    private Runnable onEdited, onGame;
     /** Modifiers tapped once stay down for the next key, as on the Windows on-screen keyboard. */
     private int latched, modsUsed;
     private final boolean mouse, gestures;
-    private final int game;
 
     // Touchpad gesture in progress
     private int fingers, mostFingers, shownFingers;
@@ -75,26 +83,62 @@ final class PadView extends View {
         for (int i = 0; i < MAX; i++) held[i] = null;
         resetTouchpad();
         latched = 0;
+        saveEdits();
+        dragFinger = -1; selected = ""; resetAsked = false;
         recompute();
     }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-        int view = layout == null || layout == padLayout ? PadLayout.TO_PAD
-                : layout == keyLayout ? PadLayout.TO_KEYBOARD : PadLayout.TO_TOUCH;
+        viewWidth = w; viewHeight = h;
+        reload();
+    }
+
+    /** Builds everything again, with any changes the user saved. */
+    void reload() {
+        int w = viewWidth, h = viewHeight;
+        if (w == 0) return;
+        saveEdits();
+        if (store != null) edits = store.load(style, game);
         padLayout = new PadLayout(style, game, w, h, mouse);
         if (onHide != null) padLayout.addHideButton();
         keyLayout = new PadLayout(PadLayout.KEYBOARD, 0, w, h, mouse);
         touchLayout = new PadLayout(PadLayout.TOUCH, 0, w, h, mouse);
-        layout = view == PadLayout.TO_PAD ? padLayout : view == PadLayout.TO_KEYBOARD ? keyLayout : touchLayout;
+        padLayout.apply(edits);
+        menuLayout = new PadLayout(PadLayout.MENU, 0, w, h, mouse);
+        layout = layoutFor(view);
         releaseAll();
+        invalidate();
     }
 
-    boolean controllerShown() { return layout == padLayout; }
+    private PadLayout layoutFor(int view) {
+        return view == PadLayout.TO_KEYBOARD ? keyLayout : view == PadLayout.TO_TOUCH ? touchLayout
+                : view == PadLayout.TO_MENU ? menuLayout : padLayout;
+    }
+
+    boolean controllerShown() { return view == PadLayout.TO_PAD; }
+
+    void setStore(LayoutStore s) { store = s; }
+
+    /** Only for moving controls; runs when the user is done. */
+    void editOnly(Runnable done) { onEdited = done; view = PadLayout.TO_EDIT; }
+
+    /** Runs after the user picks another game type. */
+    void setOnGame(Runnable changed) { onGame = changed; }
+
+    private void setGame(int g) {
+        tilt = 0;
+        game = g;
+        view = PadLayout.TO_PAD;
+        if (store != null) store.picked(g);
+        reload();
+        if (onGame != null) onGame.run();
+    }
 
     void show(int view) {
         releaseAll();
         if (view == PadLayout.TO_HIDE) { if (onHide != null) onHide.run(); return; }
-        layout = view == PadLayout.TO_PAD ? padLayout : view == PadLayout.TO_KEYBOARD ? keyLayout : touchLayout;
+        this.view = view;
+        layout = layoutFor(view);
         invalidate();
     }
 
@@ -152,6 +196,7 @@ final class PadView extends View {
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         if (layout == null) return true;
+        if (view == PadLayout.TO_EDIT) { edit(e); return true; }
         int index = e.getActionIndex(), id = e.getPointerId(index);
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -162,6 +207,7 @@ final class PadView extends View {
                     if (isPad(id)) padDown();
                     else if (held[id] != null && held[id].kind == PadLayout.KEY) keyDown(held[id]);
                     else if (held[id] != null && held[id].kind == PadLayout.TOGGLE) { show(held[id].mask); return true; }
+                    else if (held[id] != null && held[id].kind == PadLayout.GAME) { setGame(held[id].mask); return true; }
                 }
                 break;
             case MotionEvent.ACTION_MOVE:
@@ -193,6 +239,96 @@ final class PadView extends View {
         }
         recompute();
         return true;
+    }
+
+    // ---- moving and resizing controls ----
+
+    private void edit(MotionEvent e) {
+        int index = e.getActionIndex(), id = e.getPointerId(index);
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                float x = e.getX(index), y = e.getY(index);
+                for (PadLayout.Item t : layout.tools) if (t.hit(x, y, layout.unit * 0.6f)) { tool(t.mask); return; }
+                resetAsked = false;
+                PadLayout.Item i = pick(x, y);
+                selected = i == null ? "" : layout.id(i);
+                PadLayout.Block b = selected.isEmpty() ? null : layout.block(selected);
+                if (b != null) {
+                    dragFinger = id; dragged = false;
+                    downX = x; downY = y; grabX = b.x() - x; grabY = b.y() - y;
+                }
+                break;
+            case MotionEvent.ACTION_MOVE:
+                for (int k = 0; k < e.getPointerCount(); k++) if (e.getPointerId(k) == dragFinger) drag(e.getX(k), e.getY(k));
+                break;
+            case MotionEvent.ACTION_POINTER_UP:
+                if (id != dragFinger) break;   // otherwise the same as the last finger
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                dragFinger = -1;
+                saveEdits();
+        }
+        invalidate();
+    }
+
+    private void drag(float x, float y) {
+        // A tap that only selects shouldn't nudge anything.
+        if (!dragged && Math.hypot(x - downX, y - downY) < 1.5f * layout.unit) return;
+        dragged = changed = true;
+        layout.move(edits, selected, x + grabX, y + grabY, edits.get(selected)[2]);
+    }
+
+    private void tool(int which) {
+        if (haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        boolean sure = resetAsked;
+        resetAsked = false;
+        if (which == PadLayout.FINISH) {
+            show(PadLayout.TO_PAD);
+            if (onEdited != null) onEdited.run();
+        } else if (which == PadLayout.RESET) {
+            if (sure) { edits.clear(); layout.apply(edits); selected = ""; changed = true; saveEdits(); }
+            else resetAsked = !edits.isEmpty();
+        } else if (!selected.isEmpty()) {
+            PadLayout.Block b = layout.block(selected);
+            changed = true;
+            layout.move(edits, selected, b.x(), b.y(), edits.get(selected)[2] + (which == PadLayout.BIGGER ? 10 : -10));
+            saveEdits();
+        }
+        invalidate();
+    }
+
+    private void saveEdits() {
+        if (changed && store != null) store.save(style, game, edits);
+        changed = false;
+    }
+
+    private void drawEditing(Canvas c) {
+        for (PadLayout.Item i : layout.items) {
+            if (layout.id(i).isEmpty()) continue;
+            for (PadLayout.Item other : layout.items)
+                if (!layout.id(other).isEmpty() && layout.covers(i, other)) { line(RED, 1f); shape(c, i); break; }
+        }
+        PadLayout.Block b = selected.isEmpty() ? null : layout.block(selected);
+        if (b != null) {
+            line(PRESSED, 0.8f);
+            float room = layout.unit;
+            rect.set(b.left - room, b.top - room, b.right + room, b.bottom + room);
+            c.drawRoundRect(rect, 3 * room, 3 * room, paint);
+        }
+        for (PadLayout.Item t : layout.tools) {
+            boolean needs = t.mask <= PadLayout.BIGGER && b == null;
+            boolean strong = t.mask == PadLayout.FINISH || t.mask == PadLayout.RESET && resetAsked;
+            fill(strong ? PRESSED : FILL); shape(c, t);
+            line(strong ? PRESSED : EDGE, 0.7f); shape(c, t);
+            drawLabel(c, t, t.mask == PadLayout.RESET && resetAsked ? "Sure?" : t.label, strong ? PRESSED_INK : needs ? EDGE : INK);
+        }
+    }
+
+    private void drawLabel(Canvas c, PadLayout.Item i, String label, int ink) {
+        text(label, 6.5f * layout.unit, ink);
+        float wide = paint.measureText(label), room = i.hw * 1.6f;
+        if (wide > room) paint.setTextSize(paint.getTextSize() * room / wide);
+        drawCentred(c, label, i.x, i.y);
     }
 
     private boolean isPad(int id) { return held[id] != null && held[id].kind == PadLayout.TOUCHPAD; }
@@ -313,9 +449,15 @@ final class PadView extends View {
 
     /** Exact hit first, then the nearest control within a small margin. */
     private PadLayout.Item pick(float x, float y) {
-        for (PadLayout.Item i : layout.items) if (i.hit(x, y, 0)) return i;
         PadLayout.Item best = null;
         float bestGap = Float.MAX_VALUE;
+        // Moved controls can overlap; the one whose middle is nearest for its size wins.
+        for (PadLayout.Item i : layout.items) {
+            if (!i.hit(x, y, 0)) continue;
+            float far = (float) Math.hypot((x - i.x) / i.hw, (y - i.y) / i.hh);
+            if (far < bestGap) { bestGap = far; best = i; }
+        }
+        if (best != null) return best;
         for (PadLayout.Item i : layout.items) {
             if (!i.hit(x, y, 3 * layout.unit)) continue;
             float gap = (float) Math.hypot(x - i.x, y - i.y) - Math.min(i.hw, i.hh);
@@ -412,9 +554,13 @@ final class PadView extends View {
 
     @Override protected void onDraw(Canvas c) {
         if (onHide == null) c.drawColor(BG);
+        else if (view == PadLayout.TO_MENU) c.drawColor(BG & 0xFFFFFF | 0xD0000000);
         if (layout == null) return;
+        boolean editing = view == PadLayout.TO_EDIT;
         for (PadLayout.Item i : layout.items) {
-            if (i.kind == PadLayout.DPAD) drawDpad(c, i);
+            if (editing && layout.id(i).isEmpty()) continue;   // the editing buttons take this place
+            if (i.kind == PadLayout.NOTE) drawLabel(c, i, i.label, INK);
+            else if (i.kind == PadLayout.DPAD) drawDpad(c, i);
             else if (i.kind == PadLayout.STICK_L) drawStick(c, i, state.lx, state.ly);
             else if (i.kind == PadLayout.STICK_R) drawStick(c, i, state.rx, state.ry);
             else if (i.kind == PadLayout.KEY) drawKey(c, i);
@@ -422,7 +568,7 @@ final class PadView extends View {
             else if (i.kind == PadLayout.PEDAL_R) drawPedal(c, i, state.rt);
             else drawButton(c, i);
         }
-        drawStatus(c);
+        if (editing) drawEditing(c); else drawStatus(c);
     }
 
     /** One line when it fits; longer messages wrap so they stay readable. */
@@ -529,12 +675,13 @@ final class PadView extends View {
         line(push > 0 ? PRESSED : EDGE, 0.7f);
         shape(c, i);
         // The label sits near the bottom, which fills first, so it always has contrast.
-        text(i.label, 8 * layout.unit, push > 45 ? PRESSED_INK : INK);
-        drawCentred(c, i.label, i.x, i.y + i.hh - 9 * layout.unit);
+        text(i.label, 8 * layout.unit * i.scale, push > 45 ? PRESSED_INK : INK);
+        drawCentred(c, i.label, i.x, i.y + i.hh - 9 * layout.unit * i.scale);
     }
 
     private void drawButton(Canvas c, PadLayout.Item i) {
         boolean on = i.kind == PadLayout.CLICK ? (state.mouse & i.mask) != 0
+                : i.kind == PadLayout.GAME ? i.mask == game
                 : i.kind != PadLayout.TOGGLE && i.mask != 0 && (state.buttons & i.mask) != 0;
         boolean touched = i.kind == PadLayout.TOUCHPAD && fingers > 0;
         int pull = i.kind == PadLayout.TRIGGER_L ? state.lt : i.kind == PadLayout.TRIGGER_R ? state.rt : 0;
@@ -592,6 +739,13 @@ final class PadView extends View {
                 line(ink, 0.8f);
                 for (int k = -1; k <= 1; k++) c.drawLine(x + k * s * 0.7f, y - s * 0.3f, x + k * s * 0.7f + 0.1f, y - s * 0.3f, paint);
                 c.drawLine(x - s * 0.55f, y + s * 0.35f, x + s * 0.55f, y + s * 0.35f, paint); break;
+            case "gear":
+                for (int k = 0; k < 3; k++) {   // three sliders
+                    float at = y + (k - 1) * s * 0.85f, knob = x + (k == 1 ? -s : s) * 0.4f;
+                    c.drawLine(x - s, at, x + s, at, paint);
+                    c.drawCircle(knob, at, s * 0.16f, paint);
+                }
+                break;
             case "hide":
                 c.drawLine(x - s, y - s * 0.4f, x, y + s * 0.5f, paint);
                 c.drawLine(x, y + s * 0.5f, x + s, y - s * 0.4f, paint); break;
@@ -599,7 +753,7 @@ final class PadView extends View {
                 poly(c, x, y - s * 1.1f, x + s, y - s * 0.1f, x + s, y + s, x - s, y + s, x - s, y - s * 0.1f); break;
             default:
                 boolean face = i.kind == PadLayout.FACE;
-                text(i.label, (face ? 9 : i.hw > 10 * layout.unit && i.round ? 9 : i.round ? 5.2f : 6.5f) * layout.unit, ink);
+                text(i.label, (face ? 9 : i.hw > 10 * layout.unit * i.scale && i.round ? 9 : i.round ? 5.2f : 6.5f) * layout.unit * i.scale, ink);
                 float wide = paint.measureText(i.label), room = i.hw * 1.6f;
                 if (wide > room) paint.setTextSize(paint.getTextSize() * room / wide);
                 drawCentred(c, i.label, x, y);

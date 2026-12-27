@@ -56,6 +56,8 @@ public class GameService extends Service implements Link.Listener, PhoneLink.Con
         pad = new PadView(this, prefs.getInt("layout", 0), prefs.getInt("game", 0), prefs.getBoolean("analog", false),
                 prefs.getBoolean("haptics", true), false, false, s -> link.update(s));
         pad.setOverlay(() -> showControls(false));
+        pad.setStore(new LayoutStore(prefs));
+        pad.setOnGame(() -> motion.setGame(prefs.getInt("game", 0)));
         bubble = new ImageView(this);
         bubble.setImageResource(R.drawable.ic_pad);
         bubble.setContentDescription("Show controls");
@@ -81,6 +83,7 @@ public class GameService extends Service implements Link.Listener, PhoneLink.Con
         View next = full ? pad : bubble;
         if (shown == next) return;
         hide();
+        if (full) pad.reload();   // controls may have been moved in the app meanwhile
         int size = Math.round(56 * getResources().getDisplayMetrics().density);
         int fill = WindowManager.LayoutParams.MATCH_PARENT;
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(full ? fill : size, full ? fill : size,
