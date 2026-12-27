@@ -8,6 +8,7 @@ For the next AI or developer working on PadLink. Last updated 27 December 2026.
 - A button that shows a full Windows-style keyboard.
 - Layouts tuned for different types of games.
 - Auto-update, and these notes.
+- Controller buttons that act as keyboard keys, for PC games without controller support.
 - A virtual Xbox controller for games on the phone itself, and gyro controls.
 - Playing from a different network than the PC, with saved PCs, a guest PIN, and the PC app starting with Windows.
 - A generic or USB-C controller plugged into the phone, passed on so Xbox-only PC games accept it.
@@ -20,6 +21,7 @@ matter more than source code.
 |---|---|
 | Android build | Works on GitHub Actions |
 | Touch, layouts, gestures, keyboard | Pass simulated checks on 8 screen sizes; feel not confirmed on a phone |
+| Keyboard keys for controller buttons | Passes simulated checks; never tried in a real game. The key picker screen was never seen on a phone |
 | Moving controls, switching game type while playing | Pass simulated checks on 8 screen sizes; never tried on a phone |
 | Wi-Fi | Tested against the real PC app. On 27 December the owner's phone (build 19) got no reply while pairing and the PC never showed a firewall question; the firewall fix is tested on Windows 11 but not yet confirmed by the owner |
 | Virtual Xbox controller and mouse on Windows | Tested on every push on a real Windows 11 machine, through XInput |
@@ -65,6 +67,7 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the
 | `PadView` | Drawing, touches, touchpad gestures, sticky modifier keys |
 | `PadLayout` | Position of every control, by style and game type. No Android classes |
 | `LayoutEdits`, `LayoutStore`, `LayoutEditActivity` | Controls the user moved or resized: the data, saving it, and the editor opened from the setup screen |
+| `KeyBinds`, `KeyPlayer`, `KeyBindActivity` | Buttons as keyboard keys: the sets and mapping, the timer for mouse and wheel, and the screen to edit them |
 | `PadState` | One snapshot of buttons, sticks, mouse totals and keys |
 | `GameService`, `PhoneLink` | This phone mode: overlay, notification, and the app's end of the helper |
 | `PhoneHelper`, `Native`, `jni/padlink.c` | Runs as the shell user through Shizuku: uinput output, `/dev/input` reading |
@@ -88,6 +91,9 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the
 - Moved controls are saved per style and game type, as distances from the usual place, under ids made by `PadLayout.id`.
   Changing an id, or a control's usual place, shifts what people saved.
 - The strip at the top between the shoulder buttons holds the status and menu button. `PadLayout.place` keeps controls out.
+- Keyboard keys are made on the phone and sent as ordinary keyboard and mouse input, so the PC app needs nothing special.
+  `KeyPlayer` adds to the running mouse totals and must never take that back, or the pointer jumps. Saved sets list codes in
+  `PadState` bit order.
 - `PadState` button bits are also written out in `jni/padlink.c`.
 - `PhoneHelper` and `PhoneLink` talk with hand-written binder messages. Keep the order of fields the same in both.
 - The PC test must run on Windows 11. Windows Server can't create Xbox controllers, and repeated failures hang it.

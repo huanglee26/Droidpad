@@ -24,6 +24,7 @@ public class PadActivity extends Activity implements Link.Listener, InputManager
     private ControllerInput controller;
     private InputManager inputs;
     private Motion motion;
+    private KeyPlayer player;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -36,7 +37,14 @@ public class PadActivity extends Activity implements Link.Listener, InputManager
         pad = new PadView(this, prefs.getInt("layout", PadLayout.XBOX), game,
                 prefs.getBoolean("analog", false), rumble, prefs.getBoolean("mouse", true),
                 prefs.getBoolean("gestures", true),
-                s -> { if (Link.current != null) Link.current.update(s); });
+                s -> player.update(s));
+        player = new KeyPlayer(s -> { if (Link.current != null) Link.current.update(s); });
+        useKeys(prefs.getBoolean("asKeys", false) && prefs.getBoolean("mouse", true));
+        pad.setOnKeys(() -> {
+            boolean on = !prefs.getBoolean("asKeys", false);
+            prefs.edit().putBoolean("asKeys", on).apply();
+            useKeys(on);
+        });
         pad.setStore(new LayoutStore(prefs));
         pad.setOnGame(() -> motion.setGame(prefs.getInt("game", PadLayout.STANDARD)));
         motion = new Motion(this, pad, true);
@@ -54,6 +62,13 @@ public class PadActivity extends Activity implements Link.Listener, InputManager
         inputs.registerInputDeviceListener(this, null);
         for (InputDevice d : ControllerInput.connected()) announce(d);
         motion.start();
+    }
+
+    /** Buttons send keyboard keys and mouse actions, or act as a controller. */
+    private void useKeys(boolean on) {
+        KeyBinds b = on ? KeyBinds.current(getSharedPreferences("padlink", MODE_PRIVATE)) : null;
+        player.setBinds(b);
+        pad.setBinds(b);
     }
 
     private void announce(InputDevice d) {

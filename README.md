@@ -56,6 +56,15 @@ Tap the slider button and **Move and resize**, or use the button in the app. Dra
 − and + to resize it. A red outline means two controls overlap. Each layout and game type keeps its own changes.
 **Reset** puts everything back.
 
+## Games without controller support
+Under **Buttons act as**, choose **Keyboard keys**. Every button then presses a key or mouse button on the PC, sticks act
+as WASD, arrow keys or the mouse, and the buttons on screen show what they send. It works over Wi-Fi and Bluetooth, also
+with a real controller connected to the phone.
+
+**Choose keys** changes any button. Start from *WASD and mouse* or *Arrow keys*, and make a set for each game. The slider
+button on the controller switches between keys and controller while you play. Guests can't use it, because a guest PIN
+only allows the controller.
+
 ## Games on this phone
 Creates a virtual Xbox 360 controller that every game on the phone can see. No root, but it needs
 [Shizuku](https://shizuku.rikka.app), started with Wireless debugging (again after each restart).

@@ -7,7 +7,7 @@ import java.util.List;
 final class PadLayout {
     static final int XBOX = 0, PLAYSTATION = 1, SWITCH = 2, KEYBOARD = 3, TOUCH = 4, MENU = 5;
     static final int STANDARD = 0, SHOOTER = 1, RACING = 2, FIGHTING = 3, RETRO = 4;
-    static final int TO_PAD = 0, TO_KEYBOARD = 1, TO_TOUCH = 2, TO_HIDE = 3, TO_MENU = 4, TO_EDIT = 5;
+    static final int TO_PAD = 0, TO_KEYBOARD = 1, TO_TOUCH = 2, TO_HIDE = 3, TO_MENU = 4, TO_EDIT = 5, TO_KEYS = 6;
     static final int BUTTON = 0, FACE = 1, STICK_L = 2, STICK_R = 3, DPAD = 4, TRIGGER_L = 5, TRIGGER_R = 6, TOUCHPAD = 7,
             TOGGLE = 8, KEY = 9, CLICK = 10, PEDAL_L = 11, PEDAL_R = 12, GAME = 13, TOOL = 14, NOTE = 15;
     static final int SMALLER = 0, BIGGER = 1, RESET = 2, FINISH = 3;
@@ -346,9 +346,12 @@ final class PadLayout {
         items.add(new Item(NOTE, 0, width / 2, height * 0.21f, width / 2 - edge, 3 * unit, false, "Game type"));
         for (int i = 0; i < 5; i++)
             items.add(new Item(GAME, i, edge + each * (i + 0.5f) - gap / 2, height * 0.41f, (each - gap) / 2, tall, false, names[i]));
-        float half = (width - 2 * edge - gap) / 4;
-        items.add(new Item(TOGGLE, TO_EDIT, edge + half, height * 0.70f, half, tall, false, "Move and resize"));
-        items.add(new Item(TOGGLE, TO_PAD, width - edge - half, height * 0.70f, half, tall, false, "Back to controller"));
+        int[] goes = mouse ? new int[]{TO_EDIT, TO_KEYS, TO_PAD} : new int[]{TO_EDIT, TO_PAD};   // no keyboard without a PC
+        String[] says = mouse ? new String[]{"Move and resize", "Keyboard keys", "Back to playing"}
+                : new String[]{"Move and resize", "Back to playing"};
+        float wide = (width - 2 * edge + gap) / goes.length;
+        for (int i = 0; i < goes.length; i++)
+            items.add(new Item(TOGGLE, goes[i], edge + wide * (i + 0.5f) - gap / 2, height * 0.70f, (wide - gap) / 2, tall, false, says[i]));
         items.add(new Item(NOTE, 0, width / 2, height * 0.90f, width / 2 - edge, 3 * unit, false, EDIT_HELP));
     }
 

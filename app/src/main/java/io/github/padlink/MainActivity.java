@@ -49,8 +49,11 @@ public class MainActivity extends Activity {
             "Extra-large D-pad and buttons for 2D and classic games. No sticks."};
 
     private SharedPreferences prefs;
-    private final TextView[] layouts = new TextView[3], links = new TextView[3], games = new TextView[5],
+    private final TextView[] layouts = new TextView[3], links = new TextView[3], acts = new TextView[2], games = new TextView[5],
             gyros = new TextView[3], speeds = new TextView[3];
+    private boolean asKeys;
+    private LinearLayout keysBox;
+    private TextView keysHelp, editKeys;
     private int layout, link, game, gyro, gyroSpeed;
     private CheckBox overlay, aimOnly;
     private TextView start, gyroHelp, speedTitle;
@@ -73,6 +76,7 @@ public class MainActivity extends Activity {
         layout = prefs.getInt("layout", 0);
         link = prefs.getInt("link", 0);
         game = prefs.getInt("game", 0);
+        asKeys = prefs.getBoolean("asKeys", false);
         gyro = prefs.getInt("gyro", 0);
         gyroSpeed = prefs.getInt("gyroSpeed", 1);
 
@@ -106,6 +110,16 @@ public class MainActivity extends Activity {
         TextView move = button("Move and resize controls", CARD, INK);
         move.setOnClickListener(v -> startActivity(new Intent(this, LayoutEditActivity.class)));
         page.addView(move, below(10));
+        keysBox = new LinearLayout(this);
+        keysBox.setOrientation(LinearLayout.VERTICAL);
+        keysBox.addView(heading("Buttons act as"));
+        keysBox.addView(choices(acts, 0, new String[]{"Controller", "Keyboard keys"}, i -> { asKeys = i == 1; refresh(); }));
+        keysHelp = label("", 14, SOFT, false);
+        keysBox.addView(keysHelp, below(10));
+        editKeys = button("Choose keys", CARD, INK);
+        editKeys.setOnClickListener(v -> startActivity(new Intent(this, KeyBindActivity.class)));
+        keysBox.addView(editKeys, below(10));
+        page.addView(keysBox);
         page.addView(heading("Connect with"));
         page.addView(choices(links, 0, new String[]{"Wi-Fi", "Bluetooth", "This phone"}, i -> { link = i; refresh(); }));
         help = label("", 14, SOFT, false);
@@ -198,6 +212,11 @@ public class MainActivity extends Activity {
         for (int i = 0; i < games.length; i++) mark(games[i], i == game);
         gameHelp.setText(GAME_HELP[game]);
         tilt.setVisibility(game == PadLayout.RACING ? View.VISIBLE : View.GONE);
+        keysBox.setVisibility(link == 2 ? View.GONE : View.VISIBLE);
+        for (int i = 0; i < acts.length; i++) mark(acts[i], asKeys == (i == 1));
+        editKeys.setVisibility(asKeys ? View.VISIBLE : View.GONE);
+        keysHelp.setText(asKeys ? "For PC games without controller support. Using: " + KeyBinds.current(prefs).name + "."
+                : "Games see a real controller. For games that don't support one, choose Keyboard keys.");
         wifiBox.setVisibility(link == 0 ? View.VISIBLE : View.GONE);
         showPcs();
         overlay.setVisibility(link == 2 ? View.VISIBLE : View.GONE);
@@ -220,13 +239,14 @@ public class MainActivity extends Activity {
         showControllers();
         message.setText("");
         showRunning(link == 2 && GameService.running);
-        prefs.edit().putInt("layout", layout).putInt("link", link).putInt("game", game).putInt("gyro", gyro).putInt("gyroSpeed", gyroSpeed).apply();
+        prefs.edit().putInt("layout", layout).putInt("link", link).putInt("game", game).putInt("gyro", gyro).putInt("gyroSpeed", gyroSpeed).putBoolean("asKeys", asKeys).apply();
     }
 
     @Override protected void onResume() {
         super.onResume();
         int played = prefs.getInt("game", 0);   // can be switched on the controller screen
-        if (played != game) { game = played; refresh(); }
+        boolean keysNow = prefs.getBoolean("asKeys", false);
+        if (played != game || keysNow != asKeys || asKeys) { game = played; asKeys = keysNow; refresh(); }
         showPcs();
         showControllers();
         showRunning(link == 2 && GameService.running);
@@ -385,6 +405,11 @@ public class MainActivity extends Activity {
 
     private void start() {
         message.setText("");
+        if (asKeys && link != 2) {
+            SavedPc to = link == 0 ? chosenPc() : null;
+            if (!mouse()) { message.setText("Turn on Mouse touchpad and keyboard above to use keyboard keys."); return; }
+            if (to != null && to.guest) { message.setText("A guest PIN only allows the controller. Pair with the owner's PIN to use keyboard keys."); return; }
+        }
         if (link == 1) { startBluetooth(); return; }
         if (link == 2) { startPhone(); return; }
         SavedPc known = chosenPc();

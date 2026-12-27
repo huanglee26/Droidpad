@@ -42,7 +42,8 @@ final class PadView extends View {
     private boolean dragged, resetAsked, changed;
     private int dragFinger = -1;
     private float grabX, grabY, downX, downY;
-    private Runnable onEdited, onGame;
+    private Runnable onEdited, onGame, onKeys;
+    private KeyBinds binds;   // set while buttons act as keyboard keys
     /** Modifiers tapped once stay down for the next key, as on the Windows on-screen keyboard. */
     private int latched, modsUsed;
     private final boolean mouse, gestures;
@@ -125,6 +126,15 @@ final class PadView extends View {
     /** Runs after the user picks another game type. */
     void setOnGame(Runnable changed) { onGame = changed; }
 
+    /** Runs when the user turns keyboard keys on or off. */
+    void setOnKeys(Runnable toggle) { onKeys = toggle; }
+
+    /** Shows what each button sends. null means it is a normal controller. */
+    void setBinds(KeyBinds b) {
+        binds = b;
+        invalidate();
+    }
+
     private void setGame(int g) {
         tilt = 0;
         game = g;
@@ -137,6 +147,10 @@ final class PadView extends View {
     void show(int view) {
         releaseAll();
         if (view == PadLayout.TO_HIDE) { if (onHide != null) onHide.run(); return; }
+        if (view == PadLayout.TO_KEYS) {
+            if (onKeys != null) onKeys.run();
+            view = PadLayout.TO_PAD;
+        }
         this.view = view;
         layout = layoutFor(view);
         invalidate();
@@ -620,6 +634,13 @@ final class PadView extends View {
             rect.set(mx - hx, my - hy, mx + hx, my + hy);
             c.drawRoundRect(rect, r * 0.12f, r * 0.12f, paint);
         }
+        if (binds != null) {
+            String key = KeyBinds.nameOf(binds.get(mask));
+            text(key, r * 0.3f, on ? PRESSED_INK : INK);
+            fit(key, r * 0.56f);
+            drawCentred(c, key, i.x + ax * r * 0.67f, i.y + ay * r * 0.67f);
+            return;
+        }
         fill(on ? PRESSED_INK : INK);
         path.reset();
         path.moveTo(x + ax * s, y + ay * s);
@@ -675,13 +696,16 @@ final class PadView extends View {
         line(push > 0 ? PRESSED : EDGE, 0.7f);
         shape(c, i);
         // The label sits near the bottom, which fills first, so it always has contrast.
-        text(i.label, 8 * layout.unit * i.scale, push > 45 ? PRESSED_INK : INK);
-        drawCentred(c, i.label, i.x, i.y + i.hh - 9 * layout.unit * i.scale);
+        String label = binds == null ? i.label : KeyBinds.nameOf(binds.get(i.mask));
+        text(label, 8 * layout.unit * i.scale, push > 45 ? PRESSED_INK : INK);
+        fit(label, i.hw * 1.7f);
+        drawCentred(c, label, i.x, i.y + i.hh - 9 * layout.unit * i.scale);
     }
 
     private void drawButton(Canvas c, PadLayout.Item i) {
         boolean on = i.kind == PadLayout.CLICK ? (state.mouse & i.mask) != 0
                 : i.kind == PadLayout.GAME ? i.mask == game
+                : i.kind == PadLayout.TOGGLE && i.mask == PadLayout.TO_KEYS ? binds != null
                 : i.kind != PadLayout.TOGGLE && i.mask != 0 && (state.buttons & i.mask) != 0;
         boolean touched = i.kind == PadLayout.TOUCHPAD && fingers > 0;
         int pull = i.kind == PadLayout.TRIGGER_L ? state.lt : i.kind == PadLayout.TRIGGER_R ? state.rt : 0;
@@ -711,6 +735,18 @@ final class PadView extends View {
 
     private void icon(Canvas c, PadLayout.Item i, int ink) {
         float s = Math.min(i.hw, i.hh) * 0.42f, x = i.x, y = i.y;
+        String key = "";
+        if (binds != null && (i.kind == PadLayout.BUTTON || i.kind == PadLayout.FACE
+                || i.kind == PadLayout.TRIGGER_L || i.kind == PadLayout.TRIGGER_R)) {
+            key = KeyBinds.nameOf(binds.get(i.mask));
+            if (key.isEmpty()) ink = EDGE;   // sends nothing
+        }
+        if (!key.isEmpty()) {
+            text(key, Math.min(i.hh * 0.95f, 7 * layout.unit * i.scale), ink);
+            fit(key, i.hw * 1.65f);
+            drawCentred(c, key, x, y);
+            return;
+        }
         line(ink, 1f);
         switch (i.label) {
             case "cross":
@@ -783,6 +819,12 @@ final class PadView extends View {
     private void text(String t, float size, int color) {
         fill(color); paint.setTextSize(size);
         paint.setTypeface(Typeface.DEFAULT_BOLD); paint.setTextAlign(Paint.Align.CENTER);
+    }
+
+    /** Shrinks the text just set up until it fits. */
+    private void fit(String t, float room) {
+        float wide = paint.measureText(t);
+        if (wide > room) paint.setTextSize(paint.getTextSize() * room / wide);
     }
 
     private void drawCentred(Canvas c, String t, float x, float y) {
