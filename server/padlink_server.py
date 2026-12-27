@@ -742,9 +742,14 @@ def firewall_rules():
     return rules
 
 
+def full_path(program):
+    """One spelling for each program: Windows also has short names such as RUNNER~1."""
+    return os.path.realpath(os.path.expandvars(str(program))).lower()
+
+
 def firewall_open(rules, program):
     """Whether our own rule lets phones reach this program. A block rule always wins over an allow rule."""
-    mine = [r for r in rules if os.path.expandvars(r.get("App", "")).lower() == str(program).lower()
+    mine = [r for r in rules if r.get("App") and full_path(r["App"]) == full_path(program)
             and r.get("Dir") == "In" and r.get("Active") == "TRUE"]
     return (any(r.get("Action") == "Allow" and r.get("Name") == RULE for r in mine)
             and not any(r.get("Action") == "Block" and r.get("Protocol", "17") == "17" for r in mine))
@@ -791,7 +796,7 @@ def ensure_firewall(store, ask_user=True, quiet=False, again=False):
             store.save()
             if not yes:
                 return False
-        programs = [sys.executable, str(store.folder / "PadLink-PC.exe")]
+        programs = [os.path.realpath(x) for x in (sys.executable, store.folder / "PadLink-PC.exe")]
         run_as_admin(sys.executable, "--open-firewall " + " ".join(f'"{x}"' for x in dict.fromkeys(programs)))
         return firewall_open(firewall_rules(), sys.executable)
     except OSError as e:
