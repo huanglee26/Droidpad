@@ -21,7 +21,7 @@ matter more than source code.
 | Android build | Works on GitHub Actions |
 | Touch, layouts, gestures, keyboard | Pass simulated checks on 8 screen sizes; feel not confirmed on a phone |
 | Moving controls, switching game type while playing | Pass simulated checks on 8 screen sizes; never tried on a phone |
-| Wi-Fi | App code tested against the real helper, printing mode only; never run on Windows |
+| Wi-Fi | Tested against the real PC app. On 27 December the owner's phone (build 19) got no reply while pairing and the PC never showed a firewall question; the firewall fix is tested on Windows 11 but not yet confirmed by the owner |
 | Virtual Xbox controller and mouse on Windows | Tested on every push on a real Windows 11 machine, through XInput |
 | Bluetooth channel to the PC app | Both ends pass a joint check over TCP; the Windows Bluetooth calls never ran with a real phone |
 | Pairing, guests, start with Windows | Attack checks in `net_test.py`; startup and reconnect tested on Windows 11. The setup screen itself was never seen on a phone |
@@ -113,6 +113,8 @@ works, not that Android behaves that way.
 - Known limit: someone actively in the middle *during pairing* could learn the PIN and pair. A PAKE would close that.
 - Guests: the PC enforces controller only, and never saves them. Don't move that check to the phone.
 - Secrets are in the app's private preferences and in `%LOCALAPPDATA%\PadLink\settings.json`.
+- `PadLink-PC.exe` asks before changing Windows Firewall, then allows only itself, UDP 47820, from private and Tailscale
+  addresses. Windows' own question appears once per program; closing it leaves a silent block rule, which this replaces.
 - The PC app ignores public addresses. Remote play goes through Tailscale. Keep both.
 
 ## Ideas not started

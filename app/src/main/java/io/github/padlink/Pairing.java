@@ -69,6 +69,6 @@ final class Pairing {
             }
         }
         throw new Problem(WifiLink.overTailscale(host) ? "No reply. Is Tailscale on, on both devices, and PadLink-PC open?"
-                : "No reply. Is PadLink-PC open and allowed through the PC's firewall?");
+                : "No reply. Open PadLink-PC on the PC and press W there to let phones in. Both must be on the same network.");
     }
 }

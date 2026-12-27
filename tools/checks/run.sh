@@ -22,6 +22,11 @@ python3 tools/checks/net_test.py
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=server python3 - <<'PY'
 import padlink_server as p
 assert all(map(p.is_private, ["192.168.1.5", "10.0.0.2", "172.20.1.1", "127.0.0.1", "100.64.0.1", "100.127.255.1"]))
+r = {"Action": "Allow", "Active": "TRUE", "Dir": "In", "Protocol": "17", "App": "C:\\a b\\PadLink-PC.exe", "Name": "PadLink"}
+me = "c:\\A b\\padlink-pc.exe"
+assert p.firewall_open([r], me) and not p.firewall_open([], me) and not p.firewall_open([r], "c:\\other.exe")
+assert not p.firewall_open([r, {**r, "Action": "Block", "Name": "x"}], me)
+assert p.firewall_open([r, {**r, "Action": "Block", "Protocol": "6"}], me) and not p.firewall_open([{**r, "Active": "FALSE"}], me)
 assert not any(map(p.is_private, ["8.8.8.8", "100.128.0.1", "100.63.0.1", "112.198.1.1"]))
 PY
 echo "All checks passed"

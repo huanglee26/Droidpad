@@ -51,11 +51,21 @@ def expect(what, check, seconds=8):
 
 
 os.environ["PADLINK_HOME"] = tempfile.mkdtemp()
+# What Windows leaves behind when someone closes its firewall question.
+exe = os.path.abspath(sys.argv[1])
+subprocess.check_call(["netsh", "advfirewall", "firewall", "add", "rule", "name=padlink-pc.exe", "dir=in", "action=block",
+                       "protocol=UDP", f"program={exe}"])
+blocked = [r for r in p.firewall_rules() if r.get("App", "").lower() == exe.lower()]
+assert blocked and not p.firewall_open(blocked, exe), blocked
 process = subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 output = []
 threading.Thread(target=lambda: [(output.append(line), print("  |", line.rstrip())) for line in process.stdout],
                  daemon=True).start()
 expect("starts and shows a PIN", lambda: "PIN" in "".join(output), 60)
+expect("replaces the firewall block with its own rule", lambda: p.firewall_open(p.firewall_rules(), exe))
+copy = os.path.join(os.environ["PADLINK_HOME"], "PadLink-PC.exe")
+expect("allows the start-with-Windows copy too", lambda: p.firewall_open(p.firewall_rules(), copy))
+print("  rule:", [r for r in p.firewall_rules() if r.get("Name") == p.RULE])
 pin = re.search(r" PIN (\d{6})", "".join(output)).group(1)
 phone = Phone()
 expect("pairs with the PIN", lambda: phone.pair(pin) == p.OK)

@@ -325,6 +325,7 @@ class Server:
         self.lock = threading.RLock()
         self.allow_internet, self.warned, self.quit = allow_internet, False, False
         self.last_error, self.retry_at = None, 0.0
+        self.reached = set()   # addresses that got through the firewall
         self.streams = {}  # Bluetooth phones; Bluetooth does its own pairing and encryption
 
     def transmit(self, addr, data):
@@ -347,6 +348,9 @@ class Server:
         try:
             data, addr = self.sock.recvfrom(512)
             if self.allow_internet or is_private(addr[0]):
+                if data[:2] == HEAD[:2] and addr[0] not in self.reached and addr[0] != "127.0.0.1" and len(self.reached) < 50:
+                    self.reached.add(addr[0])
+                    print(f"A phone reached this PC from {addr[0]}.", flush=True)
                 with self.lock:
                     self.packet(data, addr)
             elif not self.warned:
@@ -715,9 +719,84 @@ def _driver_answers():
 def run_as_admin(program, *options):
     """Opens the usual Windows permission prompt and waits until the program is done."""
     quoted = str(program).replace("'", "''")
-    extra = " -ArgumentList " + ",".join(f"'{o}'" for o in options) if options else ""
+    extra = " -ArgumentList " + ",".join("'" + o.replace("'", "''") + "'" for o in options) if options else ""
     subprocess.call(["powershell", "-NoProfile", "-Command",
                      f"Start-Process -FilePath '{quoted}' -Verb RunAs -Wait{extra}"])
+
+
+# ---- Windows Firewall ----
+# Windows asks about a program only once. After Cancel, or when its notices are off, it blocks phones silently.
+
+RULE = "PadLink"
+RULES_KEY = r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy"
+NEARBY = "LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10"
+
+
+def firewall_rules():
+    """Every rule as a dict, such as {'Action': 'Allow', 'App': ...}. Reading them needs no admin rights."""
+    import winreg
+    rules = []
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, RULES_KEY + r"\FirewallRules") as k:
+        for i in range(winreg.QueryInfoKey(k)[1]):
+            rules.append(dict(part.split("=", 1) for part in str(winreg.EnumValue(k, i)[1]).split("|") if "=" in part))
+    return rules
+
+
+def firewall_open(rules, program):
+    """Whether our own rule lets phones reach this program. A block rule always wins over an allow rule."""
+    mine = [r for r in rules if os.path.expandvars(r.get("App", "")).lower() == str(program).lower()
+            and r.get("Dir") == "In" and r.get("Active") == "TRUE"]
+    return (any(r.get("Action") == "Allow" and r.get("Name") == RULE for r in mine)
+            and not any(r.get("Action") == "Block" and r.get("Protocol", "17") == "17" for r in mine))
+
+
+def firewall_blocks_all():
+    """The Windows switch that ignores every allowed app."""
+    import winreg
+    for profile in ("StandardProfile", "PublicProfile"):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, RULES_KEY + "\\" + profile) as k:
+                if winreg.QueryValueEx(k, "DoNotAllowExceptions")[0]:
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def open_firewall(programs):
+    """Runs with admin rights. Replaces only the rules for these programs, and lets in nearby devices on our port."""
+    for program in programs:
+        base = ["netsh", "advfirewall", "firewall"]
+        subprocess.call(base + ["delete", "rule", "name=all", "dir=in", f"program={program}"])
+        subprocess.call(base + ["add", "rule", f"name={RULE}", "dir=in", "action=allow", "protocol=UDP",
+                                f"localport={PORT}", f"program={program}", f"remoteip={NEARBY}", "profile=any"])
+
+
+def ensure_firewall(store, ask_user=True, quiet=False, again=False):
+    """True when Wi-Fi phones can get in. Offers to change the firewall if they can't."""
+    try:
+        if firewall_open(firewall_rules(), sys.executable):
+            if firewall_blocks_all():
+                print("Windows Firewall is set to block all incoming connections. Turn that off in Windows Security "
+                      "for Wi-Fi mode.", flush=True)
+                return False
+            return True
+        if not quiet:
+            if not ask_user or store.data.get("declined_firewall") and not again:
+                return False
+            text = ("Windows Firewall may stop your phone from reaching PadLink over Wi-Fi.\n\n"
+                    "Let phones on your own network connect? Windows will ask for permission next.")
+            yes = ctypes.windll.user32.MessageBoxW(None, text, "PadLink", 0x04 | 0x20 | 0x40000) == 6
+            store.data["declined_firewall"] = not yes
+            store.save()
+            if not yes:
+                return False
+        programs = [sys.executable, str(store.folder / "PadLink-PC.exe")]
+        run_as_admin(sys.executable, "--open-firewall " + " ".join(f'"{x}"' for x in dict.fromkeys(programs)))
+        return firewall_open(firewall_rules(), sys.executable)
+    except OSError as e:
+        print(f"The firewall couldn't be checked: {e}", flush=True)
+        return False
 
 
 def ensure_driver(ask_user=True, quiet=False):
@@ -856,6 +935,9 @@ def read_menu(server, frozen):
     if key == "s" and frozen:
         set_startup(not starts_with_windows(), server.store)
         print(f"Start with Windows: {'on' if starts_with_windows() else 'off'}", flush=True)
+    elif key == "w" and frozen:
+        print("Wi-Fi: phones can connect." if ensure_firewall(server.store, again=True)
+              else "Wi-Fi: Windows Firewall still blocks phones. Bluetooth works without it.", flush=True)
     elif key == "f":
         server.forget_phones()
         print("All phones forgotten. They need the PIN again.", flush=True)
@@ -875,7 +957,11 @@ def main():
     p.add_argument("--test", action="store_true", help="print input instead of creating a controller")
     p.add_argument("--startup", action="store_true", help="used when Windows starts PadLink: small window, no questions")
     p.add_argument("--set-startup", choices=("on", "off"), help="start with Windows or not, then exit")
+    p.add_argument("--open-firewall", nargs="+", metavar="PROGRAM", help=argparse.SUPPRESS)   # we start this as admin
     args = p.parse_args()
+    if args.open_firewall:
+        open_firewall(args.open_firewall)
+        return
     store, frozen, windows = Store(), getattr(sys, "frozen", False), os.name == "nt"
     if args.set_startup:
         if not windows or not frozen:
@@ -888,6 +974,8 @@ def main():
     ask = not (args.no_setup or args.quiet_setup or args.startup)
     if os.name == "nt" and not args.test and not ensure_driver(ask, args.quiet_setup):
         print("Without the driver, games can't see a controller.", flush=True)
+    # Before listening, so Windows' own one-time question doesn't appear as well.
+    wifi = not (windows and frozen) or args.test or ensure_firewall(store, ask, args.quiet_setup)
     if args.pad_only:
         mouse, keys = None, None
     elif args.test:
@@ -900,8 +988,10 @@ def main():
     if windows:
         threading.Thread(target=bluetooth_loop, args=(server,), daemon=True).start()
     show_status(server)
+    if not wifi:
+        print("  Windows Firewall may be blocking Wi-Fi phones. Press W to fix it.\n", flush=True)
     if windows:
-        print(f"  Keys: {'S = start with Windows on or off, ' if frozen else ''}F = forget all phones, N = new PINs\n",
+        print(f"  Keys: {'S = start with Windows on or off, W = let Wi-Fi phones in, ' if frozen else ''}F = forget all phones, N = new PINs\n",
               flush=True)
     if windows and frozen and not args.test:
         try:

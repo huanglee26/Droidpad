@@ -20,7 +20,7 @@ the app says so when the two don't match.
 
 ## Wi-Fi
 1. On the PC, open `PadLink-PC.exe`. The first time, it offers to install the ViGEmBus controller driver.
-2. Allow it through the firewall on private networks.
+2. When it offers to let phones through Windows Firewall, choose **Yes**. If you skipped that, press W in its window.
 3. On the phone, tap **Find my PC**, enter the PIN, then **Start controller**.
 
 The PlayStation layout appears as a DualShock 4; the others appear as an Xbox 360 controller.
