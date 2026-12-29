@@ -10,7 +10,7 @@ import android.os.Parcel;
 import android.os.RemoteException;
 import rikka.shizuku.Shizuku;
 
-/** Feeds a virtual Xbox 360 controller on this phone, through the helper that Shizuku starts. */
+/** Feeds a virtual Xbox 360 controller on this phone, or touches its screen, through the helper that Shizuku starts. */
 final class PhoneLink extends Link {
     /** Real controllers, read by the helper. Calls arrive on a background thread. */
     interface Controllers {
@@ -23,9 +23,11 @@ final class PhoneLink extends Link {
     private final Controllers controllers;
     private final Shizuku.UserServiceArgs args;
     private volatile IBinder helper;
+    private final boolean taps;
     private boolean stopped;
 
-    PhoneLink(Context c, Controllers controllers) {
+    PhoneLink(Context c, Controllers controllers, boolean taps) {
+        this.taps = taps;
         context = c.getApplicationContext();
         this.controllers = controllers;
         args = new Shizuku.UserServiceArgs(new ComponentName(context.getPackageName(), PhoneHelper.class.getName()))
@@ -49,12 +51,13 @@ final class PhoneLink extends Link {
             Parcel data = Parcel.obtain(), reply = Parcel.obtain();
             try {
                 data.writeStrongBinder(callback);
+                data.writeInt(taps ? 1 : 0);
                 binder.transact(PhoneHelper.START, data, reply, 0);
                 int result = reply.readInt();
-                log("Virtual controller: " + (result == 0 ? "created" : "error " + result));
-                if (result != 0) { report(Status.ERROR, "This phone doesn't allow virtual controllers (" + result + ")"); return; }
+                log((taps ? "Screen taps: " : "Virtual controller: ") + (result == 0 ? "ready" : "error " + result));
+                if (result != 0) { report(Status.ERROR, "This phone doesn't allow " + (taps ? "screen taps (" : "virtual controllers (") + result + ")"); return; }
                 helper = binder;
-                report(Status.CONNECTED, "Xbox controller is on");
+                report(Status.CONNECTED, taps ? "Open your game, then tap the PadLink button to place your controls" : "Xbox controller is on");
             } catch (RemoteException e) {
                 report(Status.ERROR, "The Shizuku helper stopped. Try again.");
             } finally { data.recycle(); reply.recycle(); }
@@ -83,9 +86,21 @@ final class PhoneLink extends Link {
         context.stopService(new Intent(context, GameService.class));
     }
 
-    @Override void update(PadState s) {
+    /** Every finger that should be on the screen now, as id, x and y. */
+    void fingers(int[] all) {
         IBinder to = helper;
         if (to == null) return;
+        Parcel p = Parcel.obtain();
+        try {
+            p.writeIntArray(all);
+            to.transact(PhoneHelper.FINGERS, p, null, IBinder.FLAG_ONEWAY);
+        } catch (RemoteException gone) { helper = null; }
+        finally { p.recycle(); }
+    }
+
+    @Override void update(PadState s) {
+        IBinder to = helper;
+        if (to == null || taps) return;
         Parcel p = Parcel.obtain();
         try {
             for (int v : new int[]{s.buttons, s.lt, s.rt, s.lx, s.ly, s.rx, s.ry}) p.writeInt(v);

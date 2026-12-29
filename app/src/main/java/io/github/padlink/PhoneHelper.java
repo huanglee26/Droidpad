@@ -12,19 +12,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Runs as the shell user, started by Shizuku. Owns the virtual controller and reads the real ones. */
+/** Runs as the shell user, started by Shizuku. Owns the virtual controller, or touches the screen, and reads the real ones. */
 public class PhoneHelper extends Binder {
-    static final int START = 1, STATE = 2, DESTROY = 16777115;   // DESTROY is fixed by Shizuku
+    static final int START = 1, STATE = 2, FINGERS = 3, DESTROY = 16777115;   // DESTROY is fixed by Shizuku
     static final int ADDED = 1, EVENTS = 2, REMOVED = 3;
 
     private volatile int pad = -1;
+    private volatile TouchInjector touch;
     private volatile IBinder app;
 
     @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
         switch (code) {
             case START:
                 IBinder caller = data.readStrongBinder();
-                int result = start(caller);
+                int result = start(caller, data.readInt() != 0);
                 if (reply != null) reply.writeInt(result);
                 return true;
             case STATE:
@@ -33,23 +34,41 @@ public class PhoneHelper extends Binder {
                 for (int i = 0; i < 7; i++) s[i] = data.readInt();
                 if (fd >= 0) Native.writePad(fd, s[0], s[1], s[2], s[3], s[4], s[5], s[6]);
                 return true;
+            case FINGERS:
+                TouchInjector t = touch;
+                if (t != null) t.frame(data.createIntArray());
+                return true;
             case DESTROY:
-                // Closing the files removes the virtual controller and gives real ones back.
-                System.exit(0);
+                quit();
                 return true;
             default:
                 return super.onTransact(code, data, reply, flags);
         }
     }
 
-    private synchronized int start(IBinder caller) {
-        if (pad >= 0) return -16;   // already in use
-        try { caller.linkToDeath(() -> System.exit(0), 0); }
+    /** Closing the files removes the virtual controller and gives real ones back. No finger may stay down either. */
+    private void quit() {
+        TouchInjector t = touch;
+        if (t != null) t.cancel();
+        System.exit(0);
+    }
+
+    private synchronized int start(IBinder caller, boolean taps) {
+        if (pad >= 0 || touch != null) return -16;   // already in use
+        try { caller.linkToDeath(this::quit, 0); }
         catch (RemoteException gone) { return -32; }
         app = caller;
-        int fd = Native.openPad();
-        if (fd < 0) return fd;
-        pad = fd;
+        if (taps) {
+            try { touch = new TouchInjector(); }
+            catch (ReflectiveOperationException | RuntimeException e) {
+                android.util.Log.w("PadLink", "no way to touch the screen", e);
+                return -38;
+            }
+        } else {
+            int fd = Native.openPad();
+            if (fd < 0) return fd;
+            pad = fd;
+        }
         new Thread(this::scan, "scan").start();
         return 0;
     }
@@ -96,7 +115,7 @@ public class PhoneHelper extends Binder {
     private void send(int code, Fill fill) {
         Parcel p = Parcel.obtain();
         try { fill.in(p); app.transact(code, p, null, IBinder.FLAG_ONEWAY); }
-        catch (RemoteException gone) { System.exit(0); }
+        catch (RemoteException gone) { quit(); }
         finally { p.recycle(); }
     }
 }

@@ -1,6 +1,6 @@
 # Handover notes
 
-For the next AI or developer working on PadLink. Last updated 29 December 2026.
+For the next AI or developer working on PadLink. Last updated 29 December 2026 (evening).
 
 ## What the owner wants
 - An Android app that works as an Xbox, PlayStation or Switch style controller over Bluetooth or Wi-Fi.
@@ -9,6 +9,7 @@ For the next AI or developer working on PadLink. Last updated 29 December 2026.
 - Layouts tuned for different types of games.
 - Auto-update, and these notes.
 - Controller buttons that act as keyboard keys, for PC games without controller support.
+- Controller buttons that touch the screen, for phone games without controller support.
 - A virtual Xbox controller for games on the phone itself, and gyro controls.
 - Playing from a different network than the PC, with saved PCs, a guest PIN, and the PC app starting with Windows.
 - A generic or USB-C controller plugged into the phone, passed on so Xbox-only PC games accept it.
@@ -32,6 +33,7 @@ matter more than source code.
 | Another network | Wi-Fi mode through Tailscale. Address checks are tested; never tried over a real Tailscale link |
 | Bluetooth | Pairs and connects to an ROG Ally X (Windows 11). Mouse and keyboard work; the plain gamepad isn't seen by Steam |
 | Auto-update | Never run on a phone |
+| Screen taps | The finger sequence passes a strict simulated check; injection is tested on every push on real Android 11 and 16 (emulator). The in-game editor never ran on a phone. The owner asked for it for phone games, with an Infinix GT NX controller in mind |
 | This phone mode (Shizuku) | Compiles; app side and mapping pass simulated checks. The native uinput code has never run on a phone |
 | Gyro aiming | Maths checked; directions and speed never felt on a phone |
 | Real controller through the phone | Mapping and setup pass simulated checks; never tried with a real controller |
@@ -70,6 +72,8 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the
 | `PadLayout` | Position of every control, by style and game type. No Android classes |
 | `LayoutEdits`, `LayoutStore`, `LayoutEditActivity` | Controls the user moved or resized: the data, saving it, and the editor opened from the setup screen |
 | `KeyBinds`, `KeyPlayer`, `KeyBindActivity` | Buttons as keyboard keys: the sets and mapping, the timer for mouse and wheel, and the screen to edit them |
+| `TapMap`, `TapPlayer`, `TapEditView` | Screen taps: the spots, turning the controller into fingers, and the editor over the game |
+| `Fingers`, `TouchInjector` | In the helper: the exact touch events, and sending them as the shell user |
 | `PadState` | One snapshot of buttons, sticks, mouse totals and keys |
 | `GameService`, `PhoneLink` | This phone mode: overlay, notification, and the app's end of the helper |
 | `PhoneHelper`, `Native`, `jni/padlink.c` | Runs as the shell user through Shizuku: uinput output, `/dev/input` reading |
@@ -101,6 +105,8 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the
 - No-look is for the owner's AR glasses: they can't see the phone. The owner wants it minimal: no boxes, only labels and
   thin dividing lines. Keep zones large, without gaps, and anchored to the
   phone's edges; anything that interrupts play needs a long press. `PadView` learns each thumb's drift until the layout reloads.
+- Screen taps: a real finger on the screen cancels the injected ones until they are placed again. That is Android's rule. Never
+  leave a finger down when stopping (`PhoneHelper.quit`). Don't hide the injection from games or work around their checks.
 - `PadState` button bits are also written out in `jni/padlink.c`.
 - `PhoneHelper` and `PhoneLink` talk with hand-written binder messages. Keep the order of fields the same in both.
 - The PC test must run on Windows 11. Windows Server can't create Xbox controllers, and repeated failures hang it.

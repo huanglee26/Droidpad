@@ -82,6 +82,12 @@ Creates a virtual Xbox 360 controller that every game on the phone can see. No r
 Play with see-through touch controls over the game, or with a real controller: PadLink reads it, hides it from games
 and passes it on as the Xbox one. Stop it from the notification or the app.
 
+### Phone games without controller support
+Under **This phone**, choose **Screen taps**. Buttons of a controller connected to the phone then touch the screen for you.
+Tap **Start**, open the game and tap the small PadLink button at the top. Press a controller button and drag its circle onto
+the game's button; move a stick to place *Move* or *Aim*. **Done** starts playing. There are five sets, for different games.
+Some online games don't allow this and may ban accounts, so check their rules first.
+
 ## Gyro aiming
 Turn the phone to aim, with the right stick or, on a PC, the mouse. It can be limited to while the left trigger is held.
 

@@ -1,1 +1,1 @@
-package android.view; public class Display { public int getRotation(){return 1;} }
+package android.view; public class Display { public void getRealSize(android.graphics.Point p){} public int getRotation(){return 1;} }

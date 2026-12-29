@@ -51,9 +51,11 @@ public class MainActivity extends Activity {
             "For AR glasses, or eyes on another screen. Index fingers rest on the four large top buttons and thumbs land anywhere. Press below a stick to click it, or double-tap and hold the stick. Slide on to steer. Hold Home, the keyboard or the slider button for half a second."};
 
     private SharedPreferences prefs;
-    private final TextView[] layouts = new TextView[3], links = new TextView[3], acts = new TextView[2], games = new TextView[PadLayout.GAMES],
+    private final TextView[] layouts = new TextView[3], links = new TextView[3], acts = new TextView[2], ways = new TextView[2], games = new TextView[PadLayout.GAMES],
             gyros = new TextView[3], speeds = new TextView[3];
-    private boolean asKeys;
+    private boolean asKeys, taps;
+    private LinearLayout tapsBox;
+    private TextView tapsHelp;
     private LinearLayout keysBox;
     private TextView keysHelp, editKeys;
     private int layout, link, game, gyro, gyroSpeed;
@@ -79,6 +81,7 @@ public class MainActivity extends Activity {
         link = prefs.getInt("link", 0);
         game = prefs.getInt("game", 0);
         asKeys = prefs.getBoolean("asKeys", false);
+        taps = prefs.getBoolean("taps", false);
         gyro = prefs.getInt("gyro", 0);
         gyroSpeed = prefs.getInt("gyroSpeed", 1);
 
@@ -155,6 +158,18 @@ public class MainActivity extends Activity {
         away.setOnClickListener(v -> showAway());
         wifiBox.addView(away, below(10));
         page.addView(wifiBox);
+        tapsBox = new LinearLayout(this);
+        tapsBox.setOrientation(LinearLayout.VERTICAL);
+        tapsBox.addView(heading("Buttons act as"));
+        tapsBox.addView(choices(ways, 0, new String[]{"Xbox controller", "Screen taps"}, i -> {
+            if (GameService.running) stopService(new Intent(this, GameService.class));   // it starts in one way or the other
+            taps = i == 1;
+            refresh();
+            showRunning(false);
+        }));
+        tapsHelp = label("", 14, SOFT, false);
+        tapsBox.addView(tapsHelp, below(10));
+        page.addView(tapsBox);
         overlay = option("Touch controls over games", "overlay", true);
         page.addView(overlay);
 
@@ -225,7 +240,14 @@ public class MainActivity extends Activity {
                 : "Games see a real controller. For games that don't support one, choose Keyboard keys.");
         wifiBox.setVisibility(link == 0 ? View.VISIBLE : View.GONE);
         showPcs();
-        overlay.setVisibility(link == 2 ? View.VISIBLE : View.GONE);
+        tapsBox.setVisibility(link == 2 ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < ways.length; i++) mark(ways[i], taps == (i == 1));
+        tapsHelp.setText(taps
+                ? "For games without controller support. Needs a real controller connected to this phone. Tap Start, open your game, "
+                + "then tap the small PadLink button to place each control. There are five sets, one per game if you like.\n\n"
+                + "Some online games don't allow this and may ban accounts. Check the game's rules first."
+                : "For games that support controllers.");
+        overlay.setVisibility(link == 2 && !taps ? View.VISIBLE : View.GONE);
         for (int i = 0; i < gyros.length; i++) mark(gyros[i], i == gyro);
         for (int i = 0; i < speeds.length; i++) mark(speeds[i], i == gyroSpeed);
         int more = gyro == Gyro.OFF ? View.GONE : View.VISIBLE;
@@ -238,14 +260,14 @@ public class MainActivity extends Activity {
                 : link == 2 ? "The mouse only exists on a PC, so this mode uses the right stick instead."
                 : "Turning the phone moves the mouse. Most precise, for games that accept mouse and controller together.");
         help.setText(link == 2
-                ? "Games on this phone see an Xbox 360 controller, from touch controls or a real one. Needs the free Shizuku app, no root."
+                ? "For games on this phone. Needs the free Shizuku app, no root."
                 : link == 0
                 ? "For Windows PCs. Run PadLink-PC.exe on the PC first. Works on the same network, or from anywhere with Tailscale."
                 : "For PCs, Android phones and Android TV. On a Windows PC, also run PadLink-PC.exe so games see an Xbox controller. If the two were paired before, unpair on both first, then choose Pair a new device.");
         showControllers();
         message.setText("");
         showRunning(link == 2 && GameService.running);
-        prefs.edit().putInt("layout", layout).putInt("link", link).putInt("game", game).putInt("gyro", gyro).putInt("gyroSpeed", gyroSpeed).putBoolean("asKeys", asKeys).apply();
+        prefs.edit().putInt("layout", layout).putInt("link", link).putInt("game", game).putInt("gyro", gyro).putInt("gyroSpeed", gyroSpeed).putBoolean("asKeys", asKeys).putBoolean("taps", taps).apply();
     }
 
     @Override protected void onResume() {
@@ -326,7 +348,7 @@ public class MainActivity extends Activity {
                 ? "None found. Plug in a USB-C controller, or pair one in Android's Bluetooth settings."
                 : names + ". Its buttons work as soon as you start.")
                 + (link == 0 ? " For games that only accept Xbox controllers, choose the Xbox layout."
-                : link == 2 ? " It is hidden from games while PadLink runs, so they only see the Xbox one."
+                : link == 2 ? " It is hidden from games while PadLink runs, so they only see " + (taps ? "taps." : "the Xbox one.")
                 : " In Bluetooth mode only a USB-C controller works. Use Wi-Fi mode for a Bluetooth one."));
     }
 
@@ -475,7 +497,7 @@ public class MainActivity extends Activity {
             else Shizuku.requestPermission(ASK_SHIZUKU);
             return;
         }
-        if (prefs.getBoolean("overlay", true) && !Settings.canDrawOverlays(this)) {
+        if ((taps || prefs.getBoolean("overlay", true)) && !Settings.canDrawOverlays(this)) {
             message.setText("Allow PadLink to appear on top, then tap Start again.");
             startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
             return;
