@@ -47,8 +47,12 @@ if [ -n "${SHOTS:-}" ]; then
 from PIL import Image; i = Image.open('shot.png').convert('RGB'); i.resize((540, 540 * i.height // i.width)).save('shot.jpg', quality=70)"; base64 -w 900 shot.jpg | sed "s/^/IMG $1 /"; }
   shoot welcome1; shoot welcome2
   shoot guide1; adb shell input swipe 500 1900 500 400 400; sleep 1; shoot guide2; adb shell input swipe 500 1900 500 400 400; sleep 1; shoot guide3
-  adb shell am start -W -n io.github.padlink/.MainActivity >/dev/null; sleep 2; shoot main1
-  adb shell input swipe 500 1900 500 500 600; sleep 1; read -r x y on <<<"$(node "This phone")"; adb shell input tap "$x" "$y"; sleep 1; shoot main2
-  read -r x y on <<<"$(node "Screen taps")"; adb shell input tap "$x" "$y"; sleep 1; shoot main3
+  # Scrolls the main screen until the text shows, then taps it.
+  choose() { for _ in 1 2 3 4 5 6; do
+    if at=$(node "$1" 2>/dev/null); then read -r x y on <<<"$at"; adb shell input tap "$x" "$y"; sleep 1; return; fi
+    adb shell input swipe 500 1700 500 900 400; sleep 1; done; echo "FAIL: $1 not found"; exit 1; }
+  adb shell input keyevent 4; sleep 2; shoot main1
+  choose "This phone"; choose "Screen taps"; shoot main2
+  adb shell input swipe 500 1700 500 700 400; sleep 1; shoot main3
   adb shell am start -W -n io.github.padlink/.KeyBindActivity >/dev/null; sleep 2; shoot keys1
 fi

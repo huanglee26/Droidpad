@@ -71,7 +71,7 @@ final class ShizukuSteps {
                     "Go back to Shizuku and tap Start. It should say that Shizuku is running.",
                     "Open Shizuku", Go.SHIZUKU, p.running));
         }
-        all.add(new Step("Let PadLink use Shizuku", "Tap the button, then choose Allow all the time.",
+        all.add(new Step("Let PadLink use Shizuku", p.running ? "Tap the button, then choose Allow all the time." : "Once Shizuku is running, a button for this appears here.",
                 p.running ? "Allow PadLink" : "", Go.ALLOW, p.running && p.allowed));
         all.add(new Step("Let PadLink appear over games", "Find PadLink in the list and switch it on. This is for the controls and the small button over your game.",
                 "Open the setting", Go.OVERLAY, p.overlay));
