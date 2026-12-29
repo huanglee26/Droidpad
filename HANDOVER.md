@@ -72,6 +72,8 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the
 | `PadLayout` | Position of every control, by style and game type. No Android classes |
 | `LayoutEdits`, `LayoutStore`, `LayoutEditActivity` | Controls the user moved or resized: the data, saving it, and the editor opened from the setup screen |
 | `KeyBinds`, `KeyPlayer`, `KeyBindActivity` | Buttons as keyboard keys: the sets and mapping, the timer for mouse and wheel, and the screen to edit them |
+| `WelcomeActivity` | Says what the app does; opens once by itself |
+| `ShizukuSteps`, `ShizukuGuideActivity` | The step-by-step Shizuku setup, with steps per phone brand |
 | `TapMap`, `TapPlayer`, `TapEditView` | Screen taps: the spots, turning the controller into fingers, and the editor over the game |
 | `Fingers`, `TouchInjector` | In the helper: the exact touch events, and sending them as the shell user |
 | `PadState` | One snapshot of buttons, sticks, mouse totals and keys |

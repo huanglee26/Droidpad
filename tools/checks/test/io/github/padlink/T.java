@@ -145,7 +145,7 @@ public class T {
        v.onTouchEvent(ev(0,0,k.x+k.hw*.6f,k.y-k.hw*.6f));v.onTouchEvent(ev(5,1,k.x+k.hw*.6f,k.y-k.hw*.6f,f.x,f.y));}
      v.onDraw(new android.graphics.Canvas(g)); javax.imageio.ImageIO.write(im,"png",new java.io.File(System.getProperty("shots")+"/"+n[st]+"_"+gm+"_"+s[0]+".png")); }
   }
-  Edits.run(sizes); Keys.run(); Mobile.run(sizes); NoLook.run(sizes); Taps.run(); bt(); pads(); phone(); gyro(); away();
+  Edits.run(sizes); Keys.run(); Mobile.run(sizes); NoLook.run(sizes); Taps.run(); Guide.run(); bt(); pads(); phone(); gyro(); away();
   ok(Tilt.steer(0,9.8f,0)==0,"level");ok(Tilt.steer(-9.8f*.7071f,9.8f*.7071f,0)==1,"tilt right");float ha=Tilt.steer(9.8f*.342f,9.8f*.94f,0);ok(ha<-.4&&ha>-.55,"tilt left "+ha);
   {PadState[] g={new PadState()};PadView v=new PadView(null,0,2,false,false,true,true,x->g[0].set(x));v.onSizeChanged(2400,1080,0,0);v.setTilt(.5f);ok(g[0].lx==16384,"tilt lx");PadLayout L=new PadLayout(0,2,2400,1080,true);var k=L.items.stream().filter(z->z.kind==2).findFirst().get();v.onTouchEvent(ev(0,0,k.x-k.hw,k.y));ok(g[0].lx<-32000,"stick beats tilt");v.onTouchEvent(ev(1,0,0,0));v.releaseAll();v.setTilt(0);ok(g[0].lx==0,"tilt off");
    var gs=L.items.stream().filter(z->z.kind==12).findFirst().get();v.setTilt(.4f);v.onTouchEvent(ev(0,0,gs.x,gs.y+gs.hh*.2f));v.setStatus(Link.Status.CONNECTED,"Wi-Fi  4 ms");shot(v,new int[]{2400,1080},"race");}

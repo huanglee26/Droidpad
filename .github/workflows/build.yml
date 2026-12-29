@@ -78,6 +78,7 @@ jobs:
           sleep 10; pgrep -f "avd test" >/dev/null || { cat emulator.log; exit 1; }
           timeout 400 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
       - run: tools/checks/emulator.sh PadLink.apk
+        env: { SHOTS: "${{ github.ref != 'refs/heads/main' && matrix.api == 36 && '1' || '' }}" }
       - if: failure()
         run: tail -30 emulator.log; timeout 30 adb logcat -d | grep -iE "padlink|AndroidRuntime|InputManager" | tail -60
 

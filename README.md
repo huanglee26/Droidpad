@@ -78,7 +78,8 @@ only allows the controller.
 
 ## Games on this phone
 Creates a virtual Xbox 360 controller that every game on the phone can see. No root, but it needs
-[Shizuku](https://shizuku.rikka.app), started with Wireless debugging (again after each restart).
+[Shizuku](https://shizuku.rikka.app), started with Wireless debugging (again after each restart). **Set up Shizuku, step by
+step** in the app walks you through it and shows what is done.
 Play with see-through touch controls over the game, or with a real controller: PadLink reads it, hides it from games
 and passes it on as the Xbox one. Stop it from the notification or the app.
 

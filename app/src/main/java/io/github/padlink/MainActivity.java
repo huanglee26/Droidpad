@@ -103,6 +103,10 @@ public class MainActivity extends Activity {
         updateNote.setVisibility(View.GONE);
         page.addView(updateNote, below(8));
 
+        TextView about = button("What PadLink does", CARD, INK);
+        about.setOnClickListener(v -> startActivity(new Intent(this, WelcomeActivity.class)));
+        page.addView(about, below(16));
+
         page.addView(heading("Layout"));
         page.addView(choices(layouts, 0, new String[]{"Xbox", "PlayStation", "Switch"}, i -> { layout = i; refresh(); }));
         page.addView(heading("Game type"));
@@ -169,6 +173,9 @@ public class MainActivity extends Activity {
         }));
         tapsHelp = label("", 14, SOFT, false);
         tapsBox.addView(tapsHelp, below(10));
+        TextView guide = button("Set up Shizuku, step by step", CARD, INK);
+        guide.setOnClickListener(v -> startActivity(new Intent(this, ShizukuGuideActivity.class)));
+        tapsBox.addView(guide, below(10));
         page.addView(tapsBox);
         overlay = option("Touch controls over games", "overlay", true);
         page.addView(overlay);
@@ -224,6 +231,7 @@ public class MainActivity extends Activity {
         Shizuku.addRequestPermissionResultListener(shizukuAnswer);
         updater = new Updater(this, updates);
         if (prefs.getBoolean("updates", true)) updater.check();
+        if (!prefs.getBoolean("welcomed", false)) startActivity(new Intent(this, WelcomeActivity.class));
     }
 
     private void refresh() {
@@ -273,6 +281,8 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         swipe.setChecked(prefs.getBoolean("swipe", false));   // this and the next two can change on the controller screen
+        int picked = prefs.getInt("link", link);   // on the welcome screen
+        if (picked != link) { link = picked; refresh(); }
         int played = prefs.getInt("game", 0);
         boolean keysNow = prefs.getBoolean("asKeys", false);
         if (played != game || keysNow != asKeys || asKeys) { game = played; asKeys = keysNow; refresh(); }
@@ -481,15 +491,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (!Shizuku.pingBinder() || Shizuku.isPreV11()) {
-            new AlertDialog.Builder(this).setTitle("Shizuku is needed")
-                    .setMessage("Android only lets a system helper create a controller. Shizuku provides one without root.\n\n"
-                            + "1. Install Shizuku and open it.\n"
-                            + "2. Follow its steps to start it with Wireless debugging.\n"
-                            + "3. Come back and tap Start.\n\n"
-                            + "Shizuku must be started again after the phone restarts.")
-                    .setPositiveButton("Get Shizuku", (d, i) -> startActivity(new Intent(Intent.ACTION_VIEW,
-                            Uri.parse("https://shizuku.rikka.app/download/"))))
-                    .setNegativeButton("Close", null).show();
+            startActivity(new Intent(this, ShizukuGuideActivity.class));
             return;
         }
         if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {

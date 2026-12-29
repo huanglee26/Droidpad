@@ -18,6 +18,13 @@ for n in re.findall(r"<node [^>]*>", sys.stdin.read()):
 else: sys.exit(f"{want} is not on the screen")
 ' "$1"; }
 tap() { adb shell "CLASSPATH=$apk app_process / io.github.padlink.TouchInjector $*"; }
+# The welcome screen comes first, once. Its last button is further down on small screens.
+node "Welcome to PadLink" >/dev/null && echo "ok   welcome screen opens by itself"
+adb exec-out screencap -p > welcome1.png
+adb shell input swipe 500 1900 500 300 300; sleep 1
+adb exec-out screencap -p > welcome2.png
+read -r x y on <<<"$(node "Look around first")"
+adb shell input tap "$x" "$y"; sleep 2
 for name in PlayStation Switch Xbox; do
   read -r x y on <<<"$(node "$name")"
   [ "$on" = false ] || { echo "$name was already chosen"; exit 1; }
@@ -28,3 +35,20 @@ for name in PlayStation Switch Xbox; do
 done
 tap 100 400 300 900   # two fingers: only has to be accepted
 echo "Screen taps work on Android $(adb shell getprop ro.build.version.release)"
+
+# The Shizuku guide, on a phone without Shizuku
+adb root >/dev/null; sleep 3; adb wait-for-device
+adb shell am start -W -n io.github.padlink/.ShizukuGuideActivity >/dev/null
+sleep 2
+node "1. Install Shizuku" >/dev/null && node "Open the Play Store" >/dev/null && echo "ok   Shizuku guide opens"
+if [ -n "${SHOTS:-}" ]; then
+  pip install -q pillow
+  shoot() { [ -f "$1.png" ] && cp "$1.png" shot.png || adb exec-out screencap -p > shot.png; python3 -c "
+from PIL import Image; i = Image.open('shot.png').convert('RGB'); i.resize((540, 540 * i.height // i.width)).save('shot.jpg', quality=70)"; base64 -w 900 shot.jpg | sed "s/^/IMG $1 /"; }
+  shoot welcome1; shoot welcome2
+  shoot guide1; adb shell input swipe 500 1900 500 400 400; sleep 1; shoot guide2; adb shell input swipe 500 1900 500 400 400; sleep 1; shoot guide3
+  adb shell am start -W -n io.github.padlink/.MainActivity >/dev/null; sleep 2; shoot main1
+  adb shell input swipe 500 1900 500 500 600; sleep 1; read -r x y on <<<"$(node "This phone")"; adb shell input tap "$x" "$y"; sleep 1; shoot main2
+  read -r x y on <<<"$(node "Screen taps")"; adb shell input tap "$x" "$y"; sleep 1; shoot main3
+  adb shell am start -W -n io.github.padlink/.KeyBindActivity >/dev/null; sleep 2; shoot keys1
+fi
