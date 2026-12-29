@@ -71,6 +71,15 @@ final class PadView extends View {
     private static final int LOOK_TICK = 16;
     private float swipeX, swipeY, speedX, speedY, lookX, lookY;
     private boolean looking;
+    // No-look: which wedge each finger is in, and how far the user's thumb tends to land from where the zone is drawn
+    private static final int HOLD = 500, DOUBLE = 280;
+    private final int[] wedge = new int[MAX];
+    private final float[] driftX = new float[2], driftY = new float[2];
+    private int holdFinger = -1, clicking;
+    private boolean heldLong;
+    private final long[] tappedAreaAt = {-1000, -1000};
+    private long areaDownAt;
+    private final Runnable holding = this::heldLongEnough;
     private long lookedAt;
     private final Runnable lookTick = this::look;
 
@@ -236,7 +245,17 @@ final class PadView extends View {
                     baseX[id] = px[id]; baseY[id] = py[id];
                     if (held[id] != null && held[id].area()) {
                         for (int i = 0; i < MAX; i++) if (i != id && held[i] == held[id]) held[id] = null;   // one thumb per stick
+                        if (held[id] != null && game == PadLayout.NO_LOOK) areaDown(held[id]);
                         invalidate();
+                    }
+                    if (isZone(held[id])) zoneDown(id);
+                    if (game == PadLayout.NO_LOOK && view == PadLayout.TO_PAD && held[id] != null
+                            && (held[id].kind == PadLayout.TOGGLE || held[id].mask == PadState.HOME)) {
+                        // Easy to touch by accident without looking, so these need a longer press.
+                        removeCallbacks(holding);
+                        holdFinger = id; heldLong = false;
+                        postDelayed(holding, HOLD);
+                        break;
                     }
                     if (isPad(id)) padDown();
                     else if (held[id] != null && held[id].kind == PadLayout.KEY) keyDown(held[id]);
@@ -259,7 +278,8 @@ final class PadView extends View {
                 if (id < MAX) {
                     boolean wasPad = isPad(id);
                     if (held[id] != null && held[id].kind == PadLayout.KEY) keyUp(held[id]);
-                    if (held[id] != null && held[id].area()) invalidate();
+                    if (held[id] != null && held[id].area()) { areaUp(id); invalidate(); }
+                    if (id == holdFinger) { removeCallbacks(holding); holdFinger = -1; heldLong = false; }
                     held[id] = null;
                     if (wasPad) padUp();
                 }
@@ -369,6 +389,92 @@ final class PadView extends View {
         fill(FILL); c.drawCircle(x, y, reach, paint);
         line(PRESSED, 0.7f); c.drawCircle(x, y, reach, paint);
         fill(PRESSED); c.drawCircle(x + dx * in, y + dy * in, reach * 0.45f, paint);
+    }
+
+    // ---- playing without looking ----
+
+    private static boolean isZone(PadLayout.Item i) {
+        return i != null && (i.kind == PadLayout.ZONE_FACE || i.kind == PadLayout.ZONE_DPAD);
+    }
+
+    private static int side(PadLayout.Item i) { return i.kind == PadLayout.ZONE_FACE || i.kind == PadLayout.AREA_R ? 1 : 0; }
+
+    private void heldLongEnough() {
+        PadLayout.Item i = holdFinger < 0 ? null : held[holdFinger];
+        heldLong = true;
+        if (i != null && i.kind == PadLayout.TOGGLE) {
+            if (haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            show(i.mask);
+        } else recompute();
+    }
+
+    /** Which wedge a touch is in: 0 to 3, clockwise from the top. now is the one the finger is in already, or -1. */
+    private int wedgeAt(PadLayout.Item zone, float x, float y, int now) {
+        int s = side(zone);
+        float dx = (x - zone.x) / zone.hw - driftX[s], dy = (y - zone.y) / zone.hh - driftY[s];
+        // A thumb resting on a border shouldn't flicker between two buttons.
+        float across = Math.abs(dx) * (now == 1 || now == 3 ? 1.3f : 1), along = Math.abs(dy) * (now == 0 || now == 2 ? 1.3f : 1);
+        return across > along ? dx > 0 ? 1 : 3 : dy > 0 ? 2 : 0;
+    }
+
+    /** Slowly shifts the zone's middle to suit where this thumb really lands. */
+    private void zoneDown(int id) {
+        PadLayout.Item zone = held[id];
+        int s = side(zone), w = wedge[id] = wedgeAt(zone, px[id], py[id], -1);
+        float aimX = w == 1 ? 0.55f : w == 3 ? -0.55f : 0, aimY = w == 2 ? 0.55f : w == 0 ? -0.55f : 0;
+        float offX = (px[id] - zone.x) / zone.hw - driftX[s] - aimX, offY = (py[id] - zone.y) / zone.hh - driftY[s] - aimY;
+        driftX[s] = Math.max(-0.25f, Math.min(0.25f, driftX[s] + offX * 0.08f));
+        driftY[s] = Math.max(-0.25f, Math.min(0.25f, driftY[s] + offY * 0.08f));
+    }
+
+    /** Tapping a stick and touching it again clicks it, for as long as that second touch lasts. */
+    private void areaDown(PadLayout.Item area) {
+        long now = SystemClock.elapsedRealtime();
+        areaDownAt = now;
+        if (now - tappedAreaAt[side(area)] < DOUBLE) clicking |= side(area) == 0 ? PadState.L3 : PadState.R3;
+        tappedAreaAt[side(area)] = -1000;
+    }
+
+    private void areaUp(int id) {
+        int s = side(held[id]), click = s == 0 ? PadState.L3 : PadState.R3;
+        long now = SystemClock.elapsedRealtime();
+        boolean moved = Math.hypot(px[id] - baseX[id], py[id] - baseY[id]) > 3 * layout.unit;
+        if ((clicking & click) == 0 && !moved && now - areaDownAt < 200) tappedAreaAt[s] = now;
+        clicking &= ~click;
+    }
+
+    private void drawZone(Canvas c, PadLayout.Item i) {
+        boolean face = i.kind == PadLayout.ZONE_FACE;
+        int s = side(i);
+        int[] masks = face ? PadLayout.FACES : PadLayout.ARROWS;
+        float x = i.x + driftX[s] * i.hw, y = i.y + driftY[s] * i.hh;
+        fill(FILL); shape(c, i);
+        line(EDGE, 0.7f); shape(c, i);
+        float in = Math.min(i.hw, i.hh) * 0.12f;   // stay inside the rounded corners
+        float l = i.x - i.hw + in, r = i.x + i.hw - in, t = i.y - i.hh + in, b = i.y + i.hh - in;
+        float[][] corners = {{l, t, r, t}, {r, t, r, b}, {r, b, l, b}, {l, b, l, t}};
+        for (int k = 0; k < 4; k++) if ((state.buttons & masks[k]) != 0) {
+            fill(PRESSED);
+            poly(c, x, y, corners[k][0], corners[k][1], corners[k][2], corners[k][3]);
+        }
+        line(EDGE, 0.7f);
+        for (float[] at : corners) c.drawLine(x, y, at[0], at[1], paint);
+        for (int k = 0; k < 4; k++) {
+            boolean on = (state.buttons & masks[k]) != 0;
+            float lx = x + (k == 1 ? 0.62f : k == 3 ? -0.62f : 0) * i.hw, ly = y + (k == 2 ? 0.62f : k == 0 ? -0.62f : 0) * i.hh;
+            int ink = on ? PRESSED_INK : face ? faceColor(masks[k]) : INK;
+            float size = 7 * layout.unit * i.scale;
+            if (face || binds != null) {
+                icon(c, new PadLayout.Item(PadLayout.FACE, masks[k], lx, ly, size, size, true, face ? layout.faceLabel(k) : "", i.scale), ink);
+                continue;
+            }
+            float a = size * 0.45f;
+            fill(ink);
+            if (k == 0) poly(c, lx, ly - a, lx + a, ly + a, lx - a, ly + a);
+            else if (k == 1) poly(c, lx + a, ly, lx - a, ly - a, lx - a, ly + a);
+            else if (k == 2) poly(c, lx, ly + a, lx + a, ly - a, lx - a, ly - a);
+            else poly(c, lx - a, ly, lx + a, ly - a, lx + a, ly + a);
+        }
     }
 
     // ---- moving and resizing controls ----
@@ -576,6 +682,9 @@ final class PadView extends View {
         gesture = UNDECIDED;
         dragging = padPressed = false; tappedAt = -1000;
         stopLooking();
+        removeCallbacks(holding);
+        holdFinger = -1; heldLong = false; clicking = 0;
+        tappedAreaAt[0] = tappedAreaAt[1] = -1000;
     }
 
     /** Exact hit first, then the nearest control within a small margin. */
@@ -610,6 +719,11 @@ final class PadView extends View {
         if (outside.lx != 0 || outside.ly != 0) { state.lx = outside.lx; state.ly = outside.ly; }
         state.rx = outside.rx; state.ry = outside.ry;
         if (padPressed) state.buttons |= PadState.EXTRA;
+        state.buttons |= clicking;
+        for (int i = 0; i < MAX; i++) if (isZone(held[i])) {
+            wedge[i] = wedgeAt(held[i], px[i], py[i], wedge[i]);
+            state.buttons |= (held[i].kind == PadLayout.ZONE_FACE ? PadLayout.FACES : PadLayout.ARROWS)[wedge[i]];
+        }
         for (int i = 0; i < MAX; i++) if (held[i] != null) apply(held[i], px[i], py[i]);
         for (int i = 0; i < MAX; i++) {
             boolean aim = aims(i);
@@ -658,7 +772,9 @@ final class PadView extends View {
                 break;   // handled as a gesture
             case PadLayout.AREA_L:
             case PadLayout.AREA_R:
-                break;   // depends on the finger, see push
+            case PadLayout.ZONE_FACE:
+            case PadLayout.ZONE_DPAD:
+                break;   // depends on the finger, see recompute
             case PadLayout.FACE:
                 // The thumb can slide between face buttons, or cover two at once.
                 for (PadLayout.Item f : layout.items)
@@ -686,13 +802,15 @@ final class PadView extends View {
             case PadLayout.TRIGGER_L:
             case PadLayout.TRIGGER_R:
                 // Analog: the lower the finger, the harder the pull.
-                int pull = !analogTriggers || game == PadLayout.MOBILE && item.kind == PadLayout.TRIGGER_R ? 255
+                int pull = !analogTriggers || game == PadLayout.NO_LOOK
+                        || game == PadLayout.MOBILE && item.kind == PadLayout.TRIGGER_R ? 255
                         : Math.max(20, Math.min(255, Math.round((0.8f - dy) / 1.4f * 255)));
                 if (item.kind == PadLayout.TRIGGER_L) state.lt = Math.max(state.lt, pull);
                 else state.rt = Math.max(state.rt, pull);
                 if (pull > 60) state.buttons |= item.mask;
                 break;
             default:
+                if (item.mask == PadState.HOME && game == PadLayout.NO_LOOK && !heldLong) break;
                 state.buttons |= item.mask;
         }
     }
@@ -709,6 +827,7 @@ final class PadView extends View {
             if (editing && layout.id(i).isEmpty()) continue;   // the editing buttons take this place
             if (i.kind == PadLayout.NOTE) drawLabel(c, i, i.label, INK);
             else if (i.kind == PadLayout.DPAD) drawDpad(c, i);
+            else if (isZone(i)) drawZone(c, i);
             else if (i.kind == PadLayout.STICK_L) drawStick(c, i, state.lx, state.ly);
             else if (i.kind == PadLayout.STICK_R) drawStick(c, i, state.rx, state.ry);
             else if (i.kind == PadLayout.KEY) drawKey(c, i);

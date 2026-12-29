@@ -54,6 +54,11 @@ your thumb lands, and follows it. The action buttons sit around a big fire butto
 you shoot. Turn on **Swipe to aim** if you prefer dragging the view, as in most phone shooters. With *Keyboard keys* it
 then moves the real mouse.
 
+**No-look** is for AR glasses, or any time your eyes are on another screen. Hold the phone sideways with index fingers on
+the four large buttons along the top edge. The right thumb rests on A, B, X and Y, which fill the corner without gaps, and
+the zone slowly shifts to where your thumb really lands. Sticks start wherever a thumb lands; double-tap and hold one to
+click it. Home, the keyboard and the slider button need half a second, so a stray touch does nothing.
+
 The slider button at the top of the controller switches game type while you play, without disconnecting.
 
 ## Move and resize controls

@@ -23,6 +23,7 @@ matter more than source code.
 | Touch, layouts, gestures, keyboard | Pass simulated checks on 8 screen sizes; feel not confirmed on a phone |
 | Keyboard keys for controller buttons | Passes simulated checks; never tried in a real game. The key picker screen was never seen on a phone |
 | Moving controls, switching game type while playing | Pass simulated checks on 8 screen sizes; never tried on a phone |
+| No-look layout for AR glasses | Passes simulated checks; never tried with glasses on |
 | Wi-Fi | Tested against the real PC app, and the owner confirmed it works on 29 December (build 25 was out) |
 | Mobile layout: floating sticks, swipe to aim | Passes simulated checks; reach, speed and dead zones never felt on a phone. The owner asked for it because the console-style layouts were hard to use |
 | Virtual Xbox controller and mouse on Windows | Tested on every push on a real Windows 11 machine, through XInput |
@@ -97,6 +98,8 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the
   `PadState` bit order.
 - The Mobile layout has two touch areas (`AREA_L`, `AREA_R`) under the buttons. A button always wins a touch. The stick belongs
   to the finger, not the layout: see "floating sticks" in `PadView`. Swiping turns finger speed into stick push on a timer.
+- No-look is for the owner's AR glasses: they can't see the phone. Keep zones large, without gaps, and anchored to the
+  phone's edges; anything that interrupts play needs a long press. `PadView` learns each thumb's drift until the layout reloads.
 - `PadState` button bits are also written out in `jni/padlink.c`.
 - `PhoneHelper` and `PhoneLink` talk with hand-written binder messages. Keep the order of fields the same in both.
 - The PC test must run on Windows 11. Windows Server can't create Xbox controllers, and repeated failures hang it.

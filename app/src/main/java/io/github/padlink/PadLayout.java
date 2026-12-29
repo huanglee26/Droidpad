@@ -6,10 +6,11 @@ import java.util.List;
 /** Where everything sits on screen for each controller style. Plain maths, no Android classes. */
 final class PadLayout {
     static final int XBOX = 0, PLAYSTATION = 1, SWITCH = 2, KEYBOARD = 3, TOUCH = 4, MENU = 5;
-    static final int STANDARD = 0, SHOOTER = 1, RACING = 2, FIGHTING = 3, RETRO = 4, MOBILE = 5, GAMES = 6;
+    static final int STANDARD = 0, SHOOTER = 1, RACING = 2, FIGHTING = 3, RETRO = 4, MOBILE = 5, NO_LOOK = 6, GAMES = 7;
     static final int TO_PAD = 0, TO_KEYBOARD = 1, TO_TOUCH = 2, TO_HIDE = 3, TO_MENU = 4, TO_EDIT = 5, TO_KEYS = 6, TO_SWIPE = 7;
     static final int BUTTON = 0, FACE = 1, STICK_L = 2, STICK_R = 3, DPAD = 4, TRIGGER_L = 5, TRIGGER_R = 6, TOUCHPAD = 7,
             TOGGLE = 8, KEY = 9, CLICK = 10, PEDAL_L = 11, PEDAL_R = 12, GAME = 13, TOOL = 14, NOTE = 15,
+            ZONE_FACE = 18, ZONE_DPAD = 19,   // four large wedges without gaps, to use without looking
             AREA_L = 16, AREA_R = 17;   // floating sticks: they start wherever the thumb lands
     /** How far a thumb moves from there for full power, in layout units. */
     static final float FLOAT_REACH = 13;
@@ -89,6 +90,7 @@ final class PadLayout {
             case FIGHTING: fighting(); break;
             case RETRO: retro(); break;
             case MOBILE: mobile(); break;
+            case NO_LOOK: noLook(); break;
             default: standard();
         }
         circle(TOGGLE, TO_MENU, c + strip() - 5.5f, 9, 5.5f, "gear");
@@ -262,14 +264,45 @@ final class PadLayout {
             circle(FACE, masks[i], w - 20 + 25.5f * (float) Math.cos(a), 80 - 25.5f * (float) Math.sin(a), 7.5f, f[name[i]]);
         }
         centre(47, 7);
-        // Under everything else, below the strip at the top.
+        areas();
+    }
+
+    /**
+     * For AR glasses, or eyes on another screen. Everything is large and found from the phone's edges: index fingers rest on
+     * the four top buttons, the right thumb on the face buttons, and sticks start wherever a thumb lands.
+     */
+    private void noLook() {
+        rect(TRIGGER_L, PadState.L2, 17, 14, 16, 13, top(0));
+        rect(TRIGGER_R, PadState.R2, w - 17, 14, 16, 13, top(1));
+        rect(BUTTON, PadState.L1, 48.5f, 14, 14, 13, top(2));
+        rect(BUTTON, PadState.R1, w - 48.5f, 14, 14, 13, top(3));
+        float k = Math.min(1.5f, strip() / 25), y = 28;
+        rect(BUTTON, PadState.SELECT, c - 17.5f * k, y, 7 * k, 6, sw ? "minus" : ps ? "share" : "view");
+        if (mouse) rect(TOGGLE, TO_KEYBOARD, c - 5.1f * k, y, 4.3f * k, 6, "keyboard");
+        rect(BUTTON, PadState.HOME, mouse ? c + 5.1f * k : c, y, 4.3f * k, 6, "home");
+        rect(BUTTON, PadState.START, c + 17.5f * k, y, 7 * k, 6, sw ? "plus" : "menu");
+        float half = Math.min(27, 22.5f + (w - 178) / 10);
+        rect(ZONE_DPAD, 0, 69, 68, 19, 30, "");
+        rect(ZONE_FACE, 0, w - 1 - half, 68, half, 31, "");
+        areas();
+    }
+
+    static final int[] FACES = {PadState.NORTH, PadState.EAST, PadState.SOUTH, PadState.WEST};   // clockwise from the top
+    static final int[] ARROWS = {PadState.UP, PadState.RIGHT, PadState.DOWN, PadState.LEFT};
+
+    String faceLabel(int wedge) { return faceLabels()[new int[]{3, 1, 0, 2}[wedge]]; }
+
+    /** Both halves of the screen, under everything else and below the strip at the top. */
+    private void areas() {
         float top = 20 + dy, tall = height / unit - top - 0.1f;
         items.add(new Item(AREA_L, 0, c / 2 * unit, (top + tall / 2) * unit, c / 2 * unit, tall / 2 * unit, false, ""));
         items.add(new Item(AREA_R, 0, (c + c / 2 - 0.1f) * unit, (top + tall / 2) * unit, c / 2 * unit, tall / 2 * unit, false, ""));
     }
 
     /** Where a floating stick is drawn while nobody touches it. */
-    float restX(Item area) { return area.kind == AREA_L ? 34 * unit : (w - 66) * unit; }
+    float restX(Item area) {
+        return (area.kind == AREA_L ? game == NO_LOOK ? 25 : 34 : game == NO_LOOK ? c + (w - 47 - c) / 2 : w - 66) * unit;
+    }
     float restY(Item area) { return ((area.kind == AREA_L ? 64 : 70) + dy) * unit; }
 
     void addHideButton() {
@@ -372,7 +405,7 @@ final class PadLayout {
 
     /** Game types, and the way into moving controls. */
     private void menu(float width, float height, int playing) {
-        String[] names = {"Standard", "Shooter", "Racing", "Fighting", "Retro", "Mobile"};
+        String[] names = {"Standard", "Shooter", "Racing", "Fighting", "Retro", "Mobile", "No-look"};
         float edge = 4 * unit, gap = 2 * unit, each = (width - 2 * edge + gap) / GAMES, tall = height * 0.12f;
         items.add(new Item(NOTE, 0, width / 2, height * 0.21f, width / 2 - edge, 3 * unit, false, "Game type"));
         for (int i = 0; i < GAMES; i++)
@@ -380,7 +413,7 @@ final class PadLayout {
         List<Integer> goes = new ArrayList<>();
         List<String> says = new ArrayList<>();
         goes.add(TO_EDIT); says.add("Move and resize");
-        if (playing == MOBILE) { goes.add(TO_SWIPE); says.add("Swipe to aim"); }
+        if (playing >= MOBILE) { goes.add(TO_SWIPE); says.add("Swipe to aim"); }
         if (mouse) { goes.add(TO_KEYS); says.add("Keyboard keys"); }   // no keyboard without a PC
         goes.add(TO_PAD); says.add("Back to playing");
         float wide = (width - 2 * edge + gap) / goes.size();

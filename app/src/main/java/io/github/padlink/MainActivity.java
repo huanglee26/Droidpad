@@ -47,7 +47,8 @@ public class MainActivity extends Activity {
             "Tall gas and brake pedals: press high for full power, slide down to ease off. No right stick.",
             "Big D-pad and eight arcade buttons you can press in pairs. No sticks.",
             "Extra-large D-pad and buttons for 2D and classic games. No sticks.",
-            "Like a phone game: the left half moves and the right half aims, wherever your thumbs land. Slide off the big fire button to aim while shooting."};
+            "Like a phone game: the left half moves and the right half aims, wherever your thumbs land. Slide off the big fire button to aim while shooting.",
+            "For AR glasses, or eyes on another screen. Index fingers rest on the four large top buttons and thumbs land anywhere. Double-tap and hold a stick to click it. Hold Home, the keyboard or the slider button for half a second."};
 
     private SharedPreferences prefs;
     private final TextView[] layouts = new TextView[3], links = new TextView[3], acts = new TextView[2], games = new TextView[PadLayout.GAMES],
@@ -104,6 +105,7 @@ public class MainActivity extends Activity {
         page.addView(heading("Game type"));
         page.addView(choices(games, 0, new String[]{"Standard", "Shooter", "Racing"}, i -> { game = i; refresh(); }));
         page.addView(choices(games, 3, new String[]{"Fighting", "Retro", "Mobile"}, i -> { game = i; refresh(); }), below(8));
+        page.addView(choices(games, 6, new String[]{"No-look, for AR glasses"}, i -> { game = i; refresh(); }), below(8));
         gameHelp = label("", 14, SOFT, false);
         page.addView(gameHelp, below(10));
         tilt = option("Tilt the phone to steer", "tilt", false);
@@ -215,7 +217,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < games.length; i++) mark(games[i], i == game);
         gameHelp.setText(GAME_HELP[game]);
         tilt.setVisibility(game == PadLayout.RACING ? View.VISIBLE : View.GONE);
-        swipe.setVisibility(game == PadLayout.MOBILE ? View.VISIBLE : View.GONE);
+        swipe.setVisibility(game >= PadLayout.MOBILE ? View.VISIBLE : View.GONE);
         keysBox.setVisibility(link == 2 ? View.GONE : View.VISIBLE);
         for (int i = 0; i < acts.length; i++) mark(acts[i], asKeys == (i == 1));
         editKeys.setVisibility(asKeys ? View.VISIBLE : View.GONE);
