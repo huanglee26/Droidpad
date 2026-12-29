@@ -64,6 +64,16 @@ final class PadView extends View {
     private final Runnable endChord = () -> { chordMods = chordKey = 0; recompute(); };
     private final Runnable pressPad = () -> { padPressed = true; recompute(); };
 
+    // Floating sticks of the Mobile layout: where each finger's stick is centred now
+    private final float[] baseX = new float[MAX], baseY = new float[MAX];
+    private boolean swipe;
+    // Swiping to aim: finger speed becomes a push of the right stick
+    private static final int LOOK_TICK = 16;
+    private float swipeX, swipeY, speedX, speedY, lookX, lookY;
+    private boolean looking;
+    private long lookedAt;
+    private final Runnable lookTick = this::look;
+
     private String status = "";
     private int statusColor = INK;
 
@@ -99,13 +109,13 @@ final class PadView extends View {
         int w = viewWidth, h = viewHeight;
         if (w == 0) return;
         saveEdits();
-        if (store != null) edits = store.load(style, game);
+        if (store != null) { edits = store.load(style, game); swipe = store.swipe(); }
         padLayout = new PadLayout(style, game, w, h, mouse);
         if (onHide != null) padLayout.addHideButton();
         keyLayout = new PadLayout(PadLayout.KEYBOARD, 0, w, h, mouse);
         touchLayout = new PadLayout(PadLayout.TOUCH, 0, w, h, mouse);
         padLayout.apply(edits);
-        menuLayout = new PadLayout(PadLayout.MENU, 0, w, h, mouse);
+        menuLayout = new PadLayout(PadLayout.MENU, game, w, h, mouse);
         layout = layoutFor(view);
         releaseAll();
         invalidate();
@@ -149,6 +159,11 @@ final class PadView extends View {
         if (view == PadLayout.TO_HIDE) { if (onHide != null) onHide.run(); return; }
         if (view == PadLayout.TO_KEYS) {
             if (onKeys != null) onKeys.run();
+            view = PadLayout.TO_PAD;
+        }
+        if (view == PadLayout.TO_SWIPE) {
+            swipe = !swipe;
+            if (store != null) store.swipe(swipe);
             view = PadLayout.TO_PAD;
         }
         this.view = view;
@@ -218,6 +233,11 @@ final class PadView extends View {
                 if (id < MAX) {
                     px[id] = e.getX(index); py[id] = e.getY(index);
                     held[id] = pick(px[id], py[id]);
+                    baseX[id] = px[id]; baseY[id] = py[id];
+                    if (held[id] != null && held[id].area()) {
+                        for (int i = 0; i < MAX; i++) if (i != id && held[i] == held[id]) held[id] = null;   // one thumb per stick
+                        invalidate();
+                    }
                     if (isPad(id)) padDown();
                     else if (held[id] != null && held[id].kind == PadLayout.KEY) keyDown(held[id]);
                     else if (held[id] != null && held[id].kind == PadLayout.TOGGLE) { show(held[id].mask); return true; }
@@ -229,7 +249,7 @@ final class PadView extends View {
                 for (int i = 0; i < e.getPointerCount(); i++) {
                     int p = e.getPointerId(i);
                     if (p < MAX && isPad(p)) { moveX += e.getX(i) - px[p]; moveY += e.getY(i) - py[p]; }
-                    if (p < MAX) { px[p] = e.getX(i); py[p] = e.getY(i); }
+                    if (p < MAX) floating(p, e.getX(i), e.getY(i));
                 }
                 if (fingers > 0) padMove(moveX / fingers / layout.unit, moveY / fingers / layout.unit,
                         (spread() - before) / layout.unit);
@@ -239,6 +259,7 @@ final class PadView extends View {
                 if (id < MAX) {
                     boolean wasPad = isPad(id);
                     if (held[id] != null && held[id].kind == PadLayout.KEY) keyUp(held[id]);
+                    if (held[id] != null && held[id].area()) invalidate();
                     held[id] = null;
                     if (wasPad) padUp();
                 }
@@ -253,6 +274,101 @@ final class PadView extends View {
         }
         recompute();
         return true;
+    }
+
+    // ---- floating sticks ----
+
+    /** The fire button of the Mobile layout aims too, once the thumb slides away from where it pressed. */
+    private boolean aims(int id) {
+        return held[id] != null && (held[id].kind == PadLayout.AREA_R || firing(id));
+    }
+
+    private boolean firing(int id) { return held[id] != null && game == PadLayout.MOBILE && held[id].kind == PadLayout.TRIGGER_R; }
+
+    /** A finger is now at x, y. The stick comes along when the thumb goes past its edge, so turning back works at once. */
+    private void floating(int id, float x, float y) {
+        float dx = x - px[id], dy = y - py[id];
+        px[id] = x; py[id] = y;
+        if (held[id] == null || !held[id].area() && !firing(id)) return;
+        if (swipe && aims(id)) { swiped(dx / layout.unit, dy / layout.unit); return; }
+        float reach = PadLayout.FLOAT_REACH * layout.unit, ax = x - baseX[id], ay = y - baseY[id], far = (float) Math.hypot(ax, ay);
+        if (far > reach) { baseX[id] = x - ax / far * reach; baseY[id] = y - ay / far * reach; }
+        invalidate();
+    }
+
+    /** Right and up from -1 to 1, or null at rest. */
+    private float[] push(int id) {
+        float reach = PadLayout.FLOAT_REACH * layout.unit;
+        float x = (px[id] - baseX[id]) / reach, y = (baseY[id] - py[id]) / reach, far = (float) Math.hypot(x, y);
+        // Holding fire always wobbles a little; that shouldn't move the aim.
+        float still = firing(id) ? 0.3f : 0.08f;
+        if (far <= still) return null;
+        float k = Math.min(1, (far - still) / (1 - still)) / far;
+        return new float[]{x * k, y * k};
+    }
+
+    /** Distances in layout units, right and down. */
+    private void swiped(float dx, float dy) {
+        if (binds != null && binds.right == KeyBinds.MOUSE) {   // a real mouse follows the thumb exactly
+            float gain = new float[]{8, 14, 24}[binds.speed];
+            restX += dx * gain; restY += dy * gain;
+            int x = (int) restX, y = (int) restY;
+            restX -= x; restY -= y; state.mx += x; state.my += y;
+            return;
+        }
+        swipeX += dx; swipeY += dy;
+        if (looking) return;
+        looking = true;
+        lookedAt = SystemClock.elapsedRealtime();
+        postDelayed(lookTick, LOOK_TICK);
+    }
+
+    private void look() {
+        long now = SystemClock.elapsedRealtime();
+        float seconds = Math.max(1, now - lookedAt) / 1000f;
+        lookedAt = now;
+        speedX += (swipeX / seconds - speedX) * 0.55f;
+        speedY += (swipeY / seconds - speedY) * 0.55f;
+        swipeX = swipeY = 0;
+        float speed = (float) Math.hypot(speedX, speedY);
+        if (speed < 3) stopLooking();
+        else {
+            // Games ignore small pushes, so start above that. Full push at a quick flick.
+            float amount = Math.min(1, 0.22f + 0.78f * speed / 170);
+            lookX = speedX / speed * amount; lookY = -speedY / speed * amount;
+            postDelayed(lookTick, LOOK_TICK);
+        }
+        recompute();
+    }
+
+    private void stopLooking() {
+        removeCallbacks(lookTick);
+        looking = false;
+        swipeX = swipeY = speedX = speedY = lookX = lookY = 0;
+    }
+
+    private void drawFloating(Canvas c, PadLayout.Item area) {
+        boolean right = area.kind == PadLayout.AREA_R;
+        int finger = -1;
+        for (int i = 0; i < MAX; i++) if (held[i] == area) finger = i;
+        float reach = PadLayout.FLOAT_REACH * layout.unit;
+        if (finger < 0) {   // only a hint; the thumb can land anywhere
+            float x = layout.restX(area), y = layout.restY(area);
+            line(EDGE, 0.5f); c.drawCircle(x, y, reach, paint);
+            String says = right ? swipe ? "Swipe" : "Aim" : "Move";
+            text(says, 5 * layout.unit, EDGE);
+            drawCentred(c, says, x, y);
+            return;
+        }
+        if (right && swipe) {
+            line(PRESSED, 0.7f); c.drawCircle(px[finger], py[finger], reach * 0.6f, paint);
+            return;
+        }
+        float x = baseX[finger], y = baseY[finger], dx = px[finger] - x, dy = py[finger] - y;
+        float in = Math.min(1, reach / Math.max(1, (float) Math.hypot(dx, dy)));
+        fill(FILL); c.drawCircle(x, y, reach, paint);
+        line(PRESSED, 0.7f); c.drawCircle(x, y, reach, paint);
+        fill(PRESSED); c.drawCircle(x + dx * in, y + dy * in, reach * 0.45f, paint);
     }
 
     // ---- moving and resizing controls ----
@@ -459,6 +575,7 @@ final class PadView extends View {
         fingers = tapClick = chordMods = chordKey = 0;
         gesture = UNDECIDED;
         dragging = padPressed = false; tappedAt = -1000;
+        stopLooking();
     }
 
     /** Exact hit first, then the nearest control within a small margin. */
@@ -466,18 +583,20 @@ final class PadView extends View {
         PadLayout.Item best = null;
         float bestGap = Float.MAX_VALUE;
         // Moved controls can overlap; the one whose middle is nearest for its size wins.
+        PadLayout.Item area = null;
         for (PadLayout.Item i : layout.items) {
             if (!i.hit(x, y, 0)) continue;
+            if (i.area()) { area = i; continue; }   // only where there is no button
             float far = (float) Math.hypot((x - i.x) / i.hw, (y - i.y) / i.hh);
             if (far < bestGap) { bestGap = far; best = i; }
         }
         if (best != null) return best;
         for (PadLayout.Item i : layout.items) {
-            if (!i.hit(x, y, 3 * layout.unit)) continue;
+            if (i.area() || !i.hit(x, y, (area == null ? 3 : 1.5f) * layout.unit)) continue;
             float gap = (float) Math.hypot(x - i.x, y - i.y) - Math.min(i.hw, i.hh);
             if (gap < bestGap) { bestGap = gap; best = i; }
         }
-        return best;
+        return best == null ? area : best;
     }
 
     private void recompute() {
@@ -492,6 +611,15 @@ final class PadView extends View {
         state.rx = outside.rx; state.ry = outside.ry;
         if (padPressed) state.buttons |= PadState.EXTRA;
         for (int i = 0; i < MAX; i++) if (held[i] != null) apply(held[i], px[i], py[i]);
+        for (int i = 0; i < MAX; i++) {
+            boolean aim = aims(i);
+            if (!aim && (held[i] == null || held[i].kind != PadLayout.AREA_L) || aim && swipe) continue;
+            float[] to = push(i);
+            if (to == null) continue;
+            int x = Math.round(to[0] * 32767), y = Math.round(to[1] * 32767);
+            if (aim) { state.rx = x; state.ry = y; } else { state.lx = x; state.ly = y; }
+        }
+        if (lookX != 0 || lookY != 0) { state.rx = Math.round(lookX * 32767); state.ry = Math.round(lookY * 32767); }
         if ((aimX != 0 || aimY != 0) && (!aimOnly || state.lt > 60)) {
             float x = state.rx / 32767f + aimX, y = state.ry / 32767f + aimY, far = Math.max(1, (float) Math.hypot(x, y));
             state.rx = Math.round(x / far * 32767); state.ry = Math.round(y / far * 32767);
@@ -528,6 +656,9 @@ final class PadView extends View {
                 break;
             case PadLayout.TOUCHPAD:
                 break;   // handled as a gesture
+            case PadLayout.AREA_L:
+            case PadLayout.AREA_R:
+                break;   // depends on the finger, see push
             case PadLayout.FACE:
                 // The thumb can slide between face buttons, or cover two at once.
                 for (PadLayout.Item f : layout.items)
@@ -555,7 +686,7 @@ final class PadView extends View {
             case PadLayout.TRIGGER_L:
             case PadLayout.TRIGGER_R:
                 // Analog: the lower the finger, the harder the pull.
-                int pull = !analogTriggers ? 255
+                int pull = !analogTriggers || game == PadLayout.MOBILE && item.kind == PadLayout.TRIGGER_R ? 255
                         : Math.max(20, Math.min(255, Math.round((0.8f - dy) / 1.4f * 255)));
                 if (item.kind == PadLayout.TRIGGER_L) state.lt = Math.max(state.lt, pull);
                 else state.rt = Math.max(state.rt, pull);
@@ -571,7 +702,10 @@ final class PadView extends View {
         else if (view == PadLayout.TO_MENU) c.drawColor(BG & 0xFFFFFF | 0xD0000000);
         if (layout == null) return;
         boolean editing = view == PadLayout.TO_EDIT;
+        for (PadLayout.Item i : layout.items)
+            if (!editing && i.area() && noFinger(i)) drawFloating(c, i);   // hints go under the buttons
         for (PadLayout.Item i : layout.items) {
+            if (i.area()) continue;
             if (editing && layout.id(i).isEmpty()) continue;   // the editing buttons take this place
             if (i.kind == PadLayout.NOTE) drawLabel(c, i, i.label, INK);
             else if (i.kind == PadLayout.DPAD) drawDpad(c, i);
@@ -582,7 +716,13 @@ final class PadView extends View {
             else if (i.kind == PadLayout.PEDAL_R) drawPedal(c, i, state.rt);
             else drawButton(c, i);
         }
+        for (PadLayout.Item i : layout.items) if (!editing && i.area() && !noFinger(i)) drawFloating(c, i);
         if (editing) drawEditing(c); else drawStatus(c);
+    }
+
+    private boolean noFinger(PadLayout.Item area) {
+        for (PadLayout.Item h : held) if (h == area) return false;
+        return true;
     }
 
     /** One line when it fits; longer messages wrap so they stay readable. */
@@ -706,6 +846,7 @@ final class PadView extends View {
         boolean on = i.kind == PadLayout.CLICK ? (state.mouse & i.mask) != 0
                 : i.kind == PadLayout.GAME ? i.mask == game
                 : i.kind == PadLayout.TOGGLE && i.mask == PadLayout.TO_KEYS ? binds != null
+                : i.kind == PadLayout.TOGGLE && i.mask == PadLayout.TO_SWIPE ? swipe
                 : i.kind != PadLayout.TOGGLE && i.mask != 0 && (state.buttons & i.mask) != 0;
         boolean touched = i.kind == PadLayout.TOUCHPAD && fingers > 0;
         int pull = i.kind == PadLayout.TRIGGER_L ? state.lt : i.kind == PadLayout.TRIGGER_R ? state.rt : 0;

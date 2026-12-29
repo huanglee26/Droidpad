@@ -49,6 +49,11 @@ afar, use Steam Link or Moonlight.
 and optional tilt steering (no right stick). **Fighting** has a big D-pad and eight arcade buttons, and **Retro**
 an oversized D-pad and face buttons (no sticks in either).
 
+**Mobile** works like a phone game. The left half of the screen moves and the right half aims: a stick appears wherever
+your thumb lands, and follows it. The action buttons sit around a big fire button, and sliding off that button aims while
+you shoot. Turn on **Swipe to aim** if you prefer dragging the view, as in most phone shooters. With *Keyboard keys* it
+then moves the real mouse.
+
 The slider button at the top of the controller switches game type while you play, without disconnecting.
 
 ## Move and resize controls

@@ -16,5 +16,9 @@ class LayoutStore {
         prefs.edit().putString(LayoutEdits.prefKey(style, game), edits.format()).apply();
     }
 
+    /** Whether the aiming side of the Mobile layout follows swipes instead of being a stick. */
+    boolean swipe() { return prefs.getBoolean("swipe", false); }
+    void swipe(boolean on) { prefs.edit().putBoolean("swipe", on).apply(); }
+
     void picked(int game) { prefs.edit().putInt("game", game).apply(); }
 }

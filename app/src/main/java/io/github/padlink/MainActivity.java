@@ -46,16 +46,17 @@ public class MainActivity extends Activity {
             "Bigger sticks, with a large fire button beside your aiming thumb.",
             "Tall gas and brake pedals: press high for full power, slide down to ease off. No right stick.",
             "Big D-pad and eight arcade buttons you can press in pairs. No sticks.",
-            "Extra-large D-pad and buttons for 2D and classic games. No sticks."};
+            "Extra-large D-pad and buttons for 2D and classic games. No sticks.",
+            "Like a phone game: the left half moves and the right half aims, wherever your thumbs land. Slide off the big fire button to aim while shooting."};
 
     private SharedPreferences prefs;
-    private final TextView[] layouts = new TextView[3], links = new TextView[3], acts = new TextView[2], games = new TextView[5],
+    private final TextView[] layouts = new TextView[3], links = new TextView[3], acts = new TextView[2], games = new TextView[PadLayout.GAMES],
             gyros = new TextView[3], speeds = new TextView[3];
     private boolean asKeys;
     private LinearLayout keysBox;
     private TextView keysHelp, editKeys;
     private int layout, link, game, gyro, gyroSpeed;
-    private CheckBox overlay, aimOnly;
+    private CheckBox overlay, aimOnly, swipe;
     private TextView start, gyroHelp, speedTitle;
     private LinearLayout speedRow;
     private CheckBox tilt;
@@ -102,11 +103,13 @@ public class MainActivity extends Activity {
         page.addView(choices(layouts, 0, new String[]{"Xbox", "PlayStation", "Switch"}, i -> { layout = i; refresh(); }));
         page.addView(heading("Game type"));
         page.addView(choices(games, 0, new String[]{"Standard", "Shooter", "Racing"}, i -> { game = i; refresh(); }));
-        page.addView(choices(games, 3, new String[]{"Fighting", "Retro"}, i -> { game = i; refresh(); }), below(8));
+        page.addView(choices(games, 3, new String[]{"Fighting", "Retro", "Mobile"}, i -> { game = i; refresh(); }), below(8));
         gameHelp = label("", 14, SOFT, false);
         page.addView(gameHelp, below(10));
         tilt = option("Tilt the phone to steer", "tilt", false);
         page.addView(tilt);
+        swipe = option("Swipe to aim, instead of a stick on the right", "swipe", false);
+        page.addView(swipe);
         TextView move = button("Move and resize controls", CARD, INK);
         move.setOnClickListener(v -> startActivity(new Intent(this, LayoutEditActivity.class)));
         page.addView(move, below(10));
@@ -212,6 +215,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < games.length; i++) mark(games[i], i == game);
         gameHelp.setText(GAME_HELP[game]);
         tilt.setVisibility(game == PadLayout.RACING ? View.VISIBLE : View.GONE);
+        swipe.setVisibility(game == PadLayout.MOBILE ? View.VISIBLE : View.GONE);
         keysBox.setVisibility(link == 2 ? View.GONE : View.VISIBLE);
         for (int i = 0; i < acts.length; i++) mark(acts[i], asKeys == (i == 1));
         editKeys.setVisibility(asKeys ? View.VISIBLE : View.GONE);
@@ -244,7 +248,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        int played = prefs.getInt("game", 0);   // can be switched on the controller screen
+        swipe.setChecked(prefs.getBoolean("swipe", false));   // this and the next two can change on the controller screen
+        int played = prefs.getInt("game", 0);
         boolean keysNow = prefs.getBoolean("asKeys", false);
         if (played != game || keysNow != asKeys || asKeys) { game = played; asKeys = keysNow; refresh(); }
         showPcs();

@@ -15,6 +15,9 @@ final class Edits {
         Memory() { super(null); }
         @Override LayoutEdits load(int s, int g) { return LayoutEdits.parse(saved.getOrDefault(LayoutEdits.prefKey(s, g), "")); }
         @Override void save(int s, int g, LayoutEdits e) { saves++; saved.put(LayoutEdits.prefKey(s, g), e.format()); }
+        boolean swipe;
+        @Override boolean swipe() { return swipe; }
+        @Override void swipe(boolean on) { swipe = on; }
         @Override void picked(int g) { game = g; }
     }
 
@@ -114,7 +117,7 @@ final class Edits {
     /** Wild changes on every layout and screen must leave everything on screen, tappable, and off the top strip. */
     private static void placing(int[][] sizes) {
         Random r = new Random(5);
-        for (int style = 0; style < 3; style++) for (int game = 0; game < 5; game++) for (int[] s : sizes) for (int n = 0; n < 40; n++) {
+        for (int style = 0; style < 3; style++) for (int game = 0; game < PadLayout.GAMES; game++) for (int[] s : sizes) for (int n = 0; n < 40; n++) {
             PadLayout l = new PadLayout(style, game, s[0], s[1], n % 2 == 0);
             PadLayout.Item gear = item(l, PadLayout.TOGGLE, PadLayout.TO_MENU);
             LayoutEdits e = new LayoutEdits();

@@ -1,6 +1,6 @@
 # Handover notes
 
-For the next AI or developer working on PadLink. Last updated 27 December 2026.
+For the next AI or developer working on PadLink. Last updated 29 December 2026.
 
 ## What the owner wants
 - An Android app that works as an Xbox, PlayStation or Switch style controller over Bluetooth or Wi-Fi.
@@ -23,7 +23,8 @@ matter more than source code.
 | Touch, layouts, gestures, keyboard | Pass simulated checks on 8 screen sizes; feel not confirmed on a phone |
 | Keyboard keys for controller buttons | Passes simulated checks; never tried in a real game. The key picker screen was never seen on a phone |
 | Moving controls, switching game type while playing | Pass simulated checks on 8 screen sizes; never tried on a phone |
-| Wi-Fi | Tested against the real PC app. On 27 December the owner's phone (build 19) got no reply while pairing and the PC never showed a firewall question; the firewall fix is tested on Windows 11 but not yet confirmed by the owner |
+| Wi-Fi | Tested against the real PC app, and the owner confirmed it works on 29 December (build 25 was out) |
+| Mobile layout: floating sticks, swipe to aim | Passes simulated checks; reach, speed and dead zones never felt on a phone. The owner asked for it because the console-style layouts were hard to use |
 | Virtual Xbox controller and mouse on Windows | Tested on every push on a real Windows 11 machine, through XInput |
 | Bluetooth channel to the PC app | Both ends pass a joint check over TCP; the Windows Bluetooth calls never ran with a real phone |
 | Pairing, guests, start with Windows | Attack checks in `net_test.py`; startup and reconnect tested on Windows 11. The setup screen itself was never seen on a phone |
@@ -94,6 +95,8 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the
 - Keyboard keys are made on the phone and sent as ordinary keyboard and mouse input, so the PC app needs nothing special.
   `KeyPlayer` adds to the running mouse totals and must never take that back, or the pointer jumps. Saved sets list codes in
   `PadState` bit order.
+- The Mobile layout has two touch areas (`AREA_L`, `AREA_R`) under the buttons. A button always wins a touch. The stick belongs
+  to the finger, not the layout: see "floating sticks" in `PadView`. Swiping turns finger speed into stick push on a timer.
 - `PadState` button bits are also written out in `jni/padlink.c`.
 - `PhoneHelper` and `PhoneLink` talk with hand-written binder messages. Keep the order of fields the same in both.
 - The PC test must run on Windows 11. Windows Server can't create Xbox controllers, and repeated failures hang it.
