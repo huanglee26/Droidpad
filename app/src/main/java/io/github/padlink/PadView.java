@@ -374,7 +374,7 @@ final class PadView extends View {
         float reach = PadLayout.FLOAT_REACH * layout.unit;
         if (finger < 0) {   // only a hint; the thumb can land anywhere
             float x = layout.restX(area), y = layout.restY(area);
-            line(EDGE, 0.5f); c.drawCircle(x, y, reach, paint);
+            if (!minimal()) { line(EDGE, 0.5f); c.drawCircle(x, y, reach, paint); }
             String says = right ? swipe ? "Swipe" : "Aim" : "Move";
             text(says, 5 * layout.unit, EDGE);
             drawCentred(c, says, x, y);
@@ -386,7 +386,7 @@ final class PadView extends View {
         }
         float x = baseX[finger], y = baseY[finger], dx = px[finger] - x, dy = py[finger] - y;
         float in = Math.min(1, reach / Math.max(1, (float) Math.hypot(dx, dy)));
-        fill(FILL); c.drawCircle(x, y, reach, paint);
+        if (!minimal()) { fill(FILL); c.drawCircle(x, y, reach, paint); }
         line(PRESSED, 0.7f); c.drawCircle(x, y, reach, paint);
         fill(PRESSED); c.drawCircle(x + dx * in, y + dy * in, reach * 0.45f, paint);
     }
@@ -448,21 +448,24 @@ final class PadView extends View {
         int s = side(i);
         int[] masks = face ? PadLayout.FACES : PadLayout.ARROWS;
         float x = i.x + driftX[s] * i.hw, y = i.y + driftY[s] * i.hh;
-        fill(FILL); shape(c, i);
-        line(EDGE, 0.7f); shape(c, i);
+        boolean plain = minimal();
+        if (!plain) {
+            fill(FILL); shape(c, i);
+            line(EDGE, 0.7f); shape(c, i);
+        }
         float in = Math.min(i.hw, i.hh) * 0.12f;   // stay inside the rounded corners
         float l = i.x - i.hw + in, r = i.x + i.hw - in, t = i.y - i.hh + in, b = i.y + i.hh - in;
         float[][] corners = {{l, t, r, t}, {r, t, r, b}, {r, b, l, b}, {l, b, l, t}};
-        for (int k = 0; k < 4; k++) if ((state.buttons & masks[k]) != 0) {
+        for (int k = 0; k < 4 && !plain; k++) if ((state.buttons & masks[k]) != 0) {
             fill(PRESSED);
             poly(c, x, y, corners[k][0], corners[k][1], corners[k][2], corners[k][3]);
         }
-        line(EDGE, 0.7f);
+        line(EDGE, plain ? 0.4f : 0.7f);
         for (float[] at : corners) c.drawLine(x, y, at[0], at[1], paint);
         for (int k = 0; k < 4; k++) {
             boolean on = (state.buttons & masks[k]) != 0;
             float lx = x + (k == 1 ? 0.62f : k == 3 ? -0.62f : 0) * i.hw, ly = y + (k == 2 ? 0.62f : k == 0 ? -0.62f : 0) * i.hh;
-            int ink = on ? PRESSED_INK : face ? faceColor(masks[k]) : INK;
+            int ink = on ? plain ? PRESSED : PRESSED_INK : face ? faceColor(masks[k]) : INK;
             float size = 7 * layout.unit * i.scale;
             if (face || binds != null) {
                 icon(c, new PadLayout.Item(PadLayout.FACE, masks[k], lx, ly, size, size, true, face ? layout.faceLabel(k) : "", i.scale), ink);
@@ -816,7 +819,7 @@ final class PadView extends View {
     }
 
     @Override protected void onDraw(Canvas c) {
-        if (onHide == null) c.drawColor(BG);
+        if (onHide == null) c.drawColor(minimal() ? 0xFF000000 : BG);
         else if (view == PadLayout.TO_MENU) c.drawColor(BG & 0xFFFFFF | 0xD0000000);
         if (layout == null) return;
         boolean editing = view == PadLayout.TO_EDIT;
@@ -835,8 +838,31 @@ final class PadView extends View {
             else if (i.kind == PadLayout.PEDAL_R) drawPedal(c, i, state.rt);
             else drawButton(c, i);
         }
+        if (minimal()) drawDividers(c);
         for (PadLayout.Item i : layout.items) if (!editing && i.area() && !noFinger(i)) drawFloating(c, i);
         if (editing) drawEditing(c); else drawStatus(c);
+    }
+
+    /** No-look shows only labels and thin lines on black. Over a game, and while moving controls, boxes are still needed. */
+    private boolean minimal() { return game == PadLayout.NO_LOOK && view == PadLayout.TO_PAD && onHide == null; }
+
+    /** One thin line wherever two buttons meet. Follows the buttons if the user moved them. */
+    private void drawDividers(Canvas c) {
+        float near = 3 * layout.unit;
+        line(EDGE, 0.4f);
+        for (PadLayout.Item a : layout.items) for (PadLayout.Item b : layout.items) {
+            if (a == b || a.area() || b.area() || a.round || b.round) continue;
+            float gapX = (b.x - b.hw) - (a.x + a.hw), gapY = (b.y - b.hh) - (a.y + a.hh);
+            float top = Math.max(a.y - a.hh, b.y - b.hh), bottom = Math.min(a.y + a.hh, b.y + b.hh);
+            float left = Math.max(a.x - a.hw, b.x - b.hw), right = Math.min(a.x + a.hw, b.x + b.hw);
+            if (gapX > -near && gapX < near && b.x > a.x && bottom - top > 1.2f * Math.min(a.hh, b.hh)) {
+                float x = a.x + a.hw + gapX / 2, in = (bottom - top) * 0.12f;
+                c.drawLine(x, top + in, x, bottom - in, paint);
+            } else if (gapY > -near && gapY < near && b.y > a.y && right - left > 1.2f * Math.min(a.hw, b.hw)) {
+                float y = a.y + a.hh + gapY / 2, in = (right - left) * 0.12f;
+                c.drawLine(left + in, y, right - in, y, paint);
+            }
+        }
     }
 
     private boolean noFinger(PadLayout.Item area) {
@@ -969,6 +995,10 @@ final class PadView extends View {
                 : i.kind != PadLayout.TOGGLE && i.mask != 0 && (state.buttons & i.mask) != 0;
         boolean touched = i.kind == PadLayout.TOUCHPAD && fingers > 0;
         int pull = i.kind == PadLayout.TRIGGER_L ? state.lt : i.kind == PadLayout.TRIGGER_R ? state.rt : 0;
+        if (minimal()) {   // a press lights up the label
+            icon(c, i, on || pull > 0 ? PRESSED : INK);
+            return;
+        }
         fill(on ? PRESSED : FILL);
         shape(c, i);
         int ink = on ? PRESSED_INK : i.kind == PadLayout.FACE ? faceColor(i.mask) : INK;

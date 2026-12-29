@@ -98,7 +98,8 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the
   `PadState` bit order.
 - The Mobile layout has two touch areas (`AREA_L`, `AREA_R`) under the buttons. A button always wins a touch. The stick belongs
   to the finger, not the layout: see "floating sticks" in `PadView`. Swiping turns finger speed into stick push on a timer.
-- No-look is for the owner's AR glasses: they can't see the phone. Keep zones large, without gaps, and anchored to the
+- No-look is for the owner's AR glasses: they can't see the phone. The owner wants it minimal: no boxes, only labels and
+  thin dividing lines. Keep zones large, without gaps, and anchored to the
   phone's edges; anything that interrupts play needs a long press. `PadView` learns each thumb's drift until the layout reloads.
 - `PadState` button bits are also written out in `jni/padlink.c`.
 - `PhoneHelper` and `PhoneLink` talk with hand-written binder messages. Keep the order of fields the same in both.
