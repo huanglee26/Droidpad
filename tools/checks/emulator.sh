@@ -33,7 +33,7 @@ for name in PlayStation Switch Xbox; do
   [ "$on" = true ] || { echo "FAIL: the tap on $name did nothing"; exit 1; }
   echo "ok   tapped $name"
 done
-tap 100 400 300 900   # two fingers: only has to be accepted
+tap 15 400 15 900   # two fingers on the empty edge: only has to be accepted
 echo "Screen taps work on Android $(adb shell getprop ro.build.version.release)"
 
 # The Shizuku guide, on a phone without Shizuku
