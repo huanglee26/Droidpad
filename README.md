@@ -57,7 +57,8 @@ then moves the real mouse.
 **No-look** is for AR glasses, or any time your eyes are on another screen. Hold the phone sideways with index fingers on
 the four large buttons along the top edge. The right thumb rests on A, B, X and Y, which fill the corner without gaps, and
 the zone slowly shifts to where your thumb really lands. Sticks start wherever a thumb lands. The
-bottom edge below each stick clicks it (L3 and R3), and the same thumb can slide on to steer, for sprinting. Home, the keyboard and the slider button need half a second, so a stray touch does nothing.
+bottom edge below each stick clicks it (L3 and R3), and the same thumb can slide on to steer, for sprinting.
+Double-tapping and holding a stick clicks it too. Home, the keyboard and the slider button need half a second, so a stray touch does nothing.
 
 The slider button at the top of the controller switches game type while you play, without disconnecting.
 

@@ -76,6 +76,29 @@ final class NoLook {
         v.onTouchEvent(T.ev(3, 0, 0, 0));
         T.ok(g.sameController(rest), "sprint ends");
 
+        // double-tapping the stick clicks it as well
+        T.adv(5000);
+        v.onTouchEvent(T.ev(0, 0, lx, ly)); v.onTouchEvent(T.ev(2, 0, lx, ly - 13 * u));
+        T.adv(100); v.onTouchEvent(T.ev(1, 0, lx, ly - 13 * u)); T.adv(100);
+        v.onTouchEvent(T.ev(0, 0, lx, ly));
+        T.ok(g.buttons == 0, "a flick isn't a tap");
+        v.onTouchEvent(T.ev(1, 0, lx, ly)); T.adv(5000);
+        float[] xs = {lx, l.restX(item(l, PadLayout.AREA_R, 0))};
+        for (int k = 0; k < 2; k++) {
+            int click = k == 0 ? PadState.L3 : PadState.R3;
+            tap(v, xs[k], ly, 60); T.adv(100);
+            v.onTouchEvent(T.ev(0, 0, xs[k] + 5 * u, ly));
+            T.ok(g.buttons == click, "double tap " + k);
+            v.onTouchEvent(T.ev(2, 0, xs[k] + 5 * u, ly - 13 * u));
+            T.ok(g.buttons == click && (k == 0 ? g.ly : g.ry) > 32700, "double tap and steer " + k);
+            v.onTouchEvent(T.ev(1, 0, xs[k], ly));
+            T.ok(g.sameController(rest), "double tap ends");
+            T.adv(5000);
+            tap(v, xs[k], ly, 60); T.adv(600); tap(v, xs[k], ly, 60);
+            T.ok(g.buttons == 0, "slow taps do nothing");
+            T.adv(5000);
+        }
+
         // long presses only
         PadLayout.Item home = item(l, PadLayout.BUTTON, PadState.HOME), gear = item(l, PadLayout.TOGGLE, PadLayout.TO_MENU);
         tap(v, home.x, home.y, 100); v.runQ();

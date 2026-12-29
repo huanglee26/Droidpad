@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
             "Big D-pad and eight arcade buttons you can press in pairs. No sticks.",
             "Extra-large D-pad and buttons for 2D and classic games. No sticks.",
             "Like a phone game: the left half moves and the right half aims, wherever your thumbs land. Slide off the big fire button to aim while shooting.",
-            "For AR glasses, or eyes on another screen. Index fingers rest on the four large top buttons and thumbs land anywhere. Press below a stick to click it, and slide on to steer. Hold Home, the keyboard or the slider button for half a second."};
+            "For AR glasses, or eyes on another screen. Index fingers rest on the four large top buttons and thumbs land anywhere. Press below a stick to click it, or double-tap and hold the stick. Slide on to steer. Hold Home, the keyboard or the slider button for half a second."};
 
     private SharedPreferences prefs;
     private final TextView[] layouts = new TextView[3], links = new TextView[3], acts = new TextView[2], games = new TextView[PadLayout.GAMES],
