@@ -283,6 +283,10 @@ final class PadLayout {
         rect(BUTTON, PadState.START, c + 17.5f * k, y, 7 * k, 6, sw ? "plus" : "menu");
         float half = Math.min(27, 22.5f + (w - 178) / 10);
         rect(ZONE_DPAD, 0, 69, 68, 19, 30, "");
+        // Below each stick, its click. The same thumb can press it and slide on to steer.
+        rect(BUTTON, PadState.L3, 23.5f, 89.5f, 22.5f, 9.5f, ps ? "L3" : "LS");
+        float from = c + 2, to = w - 5 - 2 * half;
+        rect(BUTTON, PadState.R3, (from + to) / 2, 89.5f, (to - from) / 2, 9.5f, ps ? "R3" : "RS");
         rect(ZONE_FACE, 0, w - 1 - half, 68, half, 31, "");
         areas();
     }

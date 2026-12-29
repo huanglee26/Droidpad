@@ -72,13 +72,11 @@ final class PadView extends View {
     private float swipeX, swipeY, speedX, speedY, lookX, lookY;
     private boolean looking;
     // No-look: which wedge each finger is in, and how far the user's thumb tends to land from where the zone is drawn
-    private static final int HOLD = 500, DOUBLE = 280;
+    private static final int HOLD = 500;
     private final int[] wedge = new int[MAX];
     private final float[] driftX = new float[2], driftY = new float[2];
-    private int holdFinger = -1, clicking;
+    private int holdFinger = -1;
     private boolean heldLong;
-    private final long[] tappedAreaAt = {-1000, -1000};
-    private long areaDownAt;
     private final Runnable holding = this::heldLongEnough;
     private long lookedAt;
     private final Runnable lookTick = this::look;
@@ -245,7 +243,6 @@ final class PadView extends View {
                     baseX[id] = px[id]; baseY[id] = py[id];
                     if (held[id] != null && held[id].area()) {
                         for (int i = 0; i < MAX; i++) if (i != id && held[i] == held[id]) held[id] = null;   // one thumb per stick
-                        if (held[id] != null && game == PadLayout.NO_LOOK) areaDown(held[id]);
                         invalidate();
                     }
                     if (isZone(held[id])) zoneDown(id);
@@ -278,7 +275,7 @@ final class PadView extends View {
                 if (id < MAX) {
                     boolean wasPad = isPad(id);
                     if (held[id] != null && held[id].kind == PadLayout.KEY) keyUp(held[id]);
-                    if (held[id] != null && held[id].area()) { areaUp(id); invalidate(); }
+                    if (held[id] != null && held[id].area()) invalidate();
                     if (id == holdFinger) { removeCallbacks(holding); holdFinger = -1; heldLong = false; }
                     held[id] = null;
                     if (wasPad) padUp();
@@ -300,16 +297,23 @@ final class PadView extends View {
 
     /** The fire button of the Mobile layout aims too, once the thumb slides away from where it pressed. */
     private boolean aims(int id) {
-        return held[id] != null && (held[id].kind == PadLayout.AREA_R || firing(id));
+        return held[id] != null && (held[id].kind == PadLayout.AREA_R || firing(id) || clicks(id, PadState.R3));
     }
 
     private boolean firing(int id) { return held[id] != null && game == PadLayout.MOBILE && held[id].kind == PadLayout.TRIGGER_R; }
+
+    /** The stick clicks of the No-look layout steer too: press, then slide. */
+    private boolean clicks(int id, int stick) {
+        return held[id] != null && game == PadLayout.NO_LOOK && held[id].kind == PadLayout.BUTTON && held[id].mask == stick;
+    }
+
+    private boolean steers(int id) { return held[id] != null && (held[id].kind == PadLayout.AREA_L || clicks(id, PadState.L3)); }
 
     /** A finger is now at x, y. The stick comes along when the thumb goes past its edge, so turning back works at once. */
     private void floating(int id, float x, float y) {
         float dx = x - px[id], dy = y - py[id];
         px[id] = x; py[id] = y;
-        if (held[id] == null || !held[id].area() && !firing(id)) return;
+        if (!steers(id) && !aims(id)) return;
         if (swipe && aims(id)) { swiped(dx / layout.unit, dy / layout.unit); return; }
         float reach = PadLayout.FLOAT_REACH * layout.unit, ax = x - baseX[id], ay = y - baseY[id], far = (float) Math.hypot(ax, ay);
         if (far > reach) { baseX[id] = x - ax / far * reach; baseY[id] = y - ay / far * reach; }
@@ -320,8 +324,8 @@ final class PadView extends View {
     private float[] push(int id) {
         float reach = PadLayout.FLOAT_REACH * layout.unit;
         float x = (px[id] - baseX[id]) / reach, y = (baseY[id] - py[id]) / reach, far = (float) Math.hypot(x, y);
-        // Holding fire always wobbles a little; that shouldn't move the aim.
-        float still = firing(id) ? 0.3f : 0.08f;
+        // Holding a button always wobbles a little; that shouldn't move the aim.
+        float still = !held[id].area() ? 0.3f : 0.08f;
         if (far <= still) return null;
         float k = Math.min(1, (far - still) / (1 - still)) / far;
         return new float[]{x * k, y * k};
@@ -425,22 +429,6 @@ final class PadView extends View {
         float offX = (px[id] - zone.x) / zone.hw - driftX[s] - aimX, offY = (py[id] - zone.y) / zone.hh - driftY[s] - aimY;
         driftX[s] = Math.max(-0.25f, Math.min(0.25f, driftX[s] + offX * 0.08f));
         driftY[s] = Math.max(-0.25f, Math.min(0.25f, driftY[s] + offY * 0.08f));
-    }
-
-    /** Tapping a stick and touching it again clicks it, for as long as that second touch lasts. */
-    private void areaDown(PadLayout.Item area) {
-        long now = SystemClock.elapsedRealtime();
-        areaDownAt = now;
-        if (now - tappedAreaAt[side(area)] < DOUBLE) clicking |= side(area) == 0 ? PadState.L3 : PadState.R3;
-        tappedAreaAt[side(area)] = -1000;
-    }
-
-    private void areaUp(int id) {
-        int s = side(held[id]), click = s == 0 ? PadState.L3 : PadState.R3;
-        long now = SystemClock.elapsedRealtime();
-        boolean moved = Math.hypot(px[id] - baseX[id], py[id] - baseY[id]) > 3 * layout.unit;
-        if ((clicking & click) == 0 && !moved && now - areaDownAt < 200) tappedAreaAt[s] = now;
-        clicking &= ~click;
     }
 
     private void drawZone(Canvas c, PadLayout.Item i) {
@@ -686,8 +674,7 @@ final class PadView extends View {
         dragging = padPressed = false; tappedAt = -1000;
         stopLooking();
         removeCallbacks(holding);
-        holdFinger = -1; heldLong = false; clicking = 0;
-        tappedAreaAt[0] = tappedAreaAt[1] = -1000;
+        holdFinger = -1; heldLong = false;
     }
 
     /** Exact hit first, then the nearest control within a small margin. */
@@ -722,7 +709,6 @@ final class PadView extends View {
         if (outside.lx != 0 || outside.ly != 0) { state.lx = outside.lx; state.ly = outside.ly; }
         state.rx = outside.rx; state.ry = outside.ry;
         if (padPressed) state.buttons |= PadState.EXTRA;
-        state.buttons |= clicking;
         for (int i = 0; i < MAX; i++) if (isZone(held[i])) {
             wedge[i] = wedgeAt(held[i], px[i], py[i], wedge[i]);
             state.buttons |= (held[i].kind == PadLayout.ZONE_FACE ? PadLayout.FACES : PadLayout.ARROWS)[wedge[i]];
@@ -730,7 +716,7 @@ final class PadView extends View {
         for (int i = 0; i < MAX; i++) if (held[i] != null) apply(held[i], px[i], py[i]);
         for (int i = 0; i < MAX; i++) {
             boolean aim = aims(i);
-            if (!aim && (held[i] == null || held[i].kind != PadLayout.AREA_L) || aim && swipe) continue;
+            if (!aim && !steers(i) || aim && swipe) continue;
             float[] to = push(i);
             if (to == null) continue;
             int x = Math.round(to[0] * 32767), y = Math.round(to[1] * 32767);
@@ -863,6 +849,8 @@ final class PadView extends View {
                 c.drawLine(left + in, y, right - in, y, paint);
             }
         }
+        for (PadLayout.Item i : layout.items) if (i.kind == PadLayout.BUTTON && (i.mask & (PadState.L3 | PadState.R3)) != 0)
+            c.drawLine(i.x - i.hw * 0.88f, i.y - i.hh, i.x + i.hw * 0.88f, i.y - i.hh, paint);   // between the stick and its click
     }
 
     private boolean noFinger(PadLayout.Item area) {

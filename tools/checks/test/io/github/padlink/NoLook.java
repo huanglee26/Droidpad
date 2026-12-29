@@ -2,7 +2,7 @@ package io.github.padlink;
 
 import java.util.Random;
 
-/** Checks for the No-look layout: large zones, double-tap stick clicks, long presses and thumb drift. */
+/** Checks for the No-look layout: large zones, stick clicks, long presses and thumb drift. */
 final class NoLook {
     private static final int W = 2400, H = 1080;
 
@@ -58,25 +58,23 @@ final class NoLook {
         T.ok(g.buttons == PadState.EAST, "slides to the next");
         v.onTouchEvent(T.ev(1, 0, 0, 0));
 
-        // stick, and double-tap to click it while still steering
-        T.adv(5000);
+        // stick, and its click below: the same thumb presses it, then steers
         v.onTouchEvent(T.ev(0, 0, lx, ly)); v.onTouchEvent(T.ev(2, 0, lx, ly - 13 * u));
         T.ok(g.ly > 32700 && g.buttons == 0, "stick");
-        T.adv(100); v.onTouchEvent(T.ev(1, 0, lx, ly - 13 * u)); T.adv(100);
-        v.onTouchEvent(T.ev(0, 0, lx, ly));
-        T.ok(g.buttons == 0, "a flick isn't a tap");
-        v.onTouchEvent(T.ev(1, 0, lx, ly)); T.adv(5000);
-        tap(v, lx, ly, 60); T.adv(100);
-        v.onTouchEvent(T.ev(0, 0, lx + 5 * u, ly));
-        T.ok(g.buttons == PadState.L3, "double tap clicks");
-        v.onTouchEvent(T.ev(2, 0, lx + 5 * u, ly - 13 * u));
-        T.ok(g.buttons == PadState.L3 && g.ly > 32700, "sprint");
+        v.onTouchEvent(T.ev(2, 0, lx, 95 * u));
+        T.ok(g.ly < -32700 && g.buttons == 0, "pulling back over the click doesn't press it");
         v.onTouchEvent(T.ev(1, 0, lx, ly));
+        PadLayout.Item l3 = item(l, PadLayout.BUTTON, PadState.L3), r3 = item(l, PadLayout.BUTTON, PadState.R3);
+        v.onTouchEvent(T.ev(0, 0, l3.x, l3.y));
+        v.onTouchEvent(T.ev(2, 0, l3.x + 2 * u, l3.y - 2 * u));
+        T.ok(g.buttons == PadState.L3 && g.lx == 0 && g.ly == 0, "click without steering");
+        v.onTouchEvent(T.ev(2, 0, l3.x, l3.y - 30 * u));
+        T.ok(g.buttons == PadState.L3 && g.ly > 32700 && g.ry == 0, "sprint");
+        v.onTouchEvent(T.ev(5, 1, l3.x, l3.y - 30 * u, r3.x, r3.y));
+        v.onTouchEvent(T.ev(2, 1, l3.x, l3.y - 30 * u, r3.x + 20 * u, r3.y));
+        T.ok(g.buttons == (PadState.L3 | PadState.R3) && g.ly > 32700 && g.rx > 32700, "both clicks");
+        v.onTouchEvent(T.ev(3, 0, 0, 0));
         T.ok(g.sameController(rest), "sprint ends");
-        T.adv(5000);
-        tap(v, l.restX(item(l, PadLayout.AREA_R, 0)), ly, 60); T.adv(600);
-        tap(v, l.restX(item(l, PadLayout.AREA_R, 0)), ly, 60);
-        T.ok(g.buttons == 0, "slow taps do nothing");
 
         // long presses only
         PadLayout.Item home = item(l, PadLayout.BUTTON, PadState.HOME), gear = item(l, PadLayout.TOGGLE, PadLayout.TO_MENU);
