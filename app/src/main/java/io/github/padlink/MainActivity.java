@@ -238,7 +238,11 @@ public class MainActivity extends Activity {
         Shizuku.addRequestPermissionResultListener(shizukuAnswer);
         updater = new Updater(this, updates);
         if (prefs.getBoolean("updates", true)) updater.check();
-        if (!prefs.getBoolean("welcomed", false)) startActivity(new Intent(this, WelcomeActivity.class));
+        if (!prefs.getBoolean("welcomed", false)) {
+            // Marked here already: Android may create this screen again before the welcome screen gets going.
+            prefs.edit().putBoolean("welcomed", true).apply();
+            startActivity(new Intent(this, WelcomeActivity.class));
+        }
     }
 
     private void refresh() {

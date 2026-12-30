@@ -23,7 +23,6 @@ public class WelcomeActivity extends Activity {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("padlink", MODE_PRIVATE);
-        prefs.edit().putBoolean("welcomed", true).apply();
         page = column();
         page.setPadding(dp(20), dp(24), dp(20), dp(28));
 

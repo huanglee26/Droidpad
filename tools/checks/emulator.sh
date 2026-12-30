@@ -20,6 +20,8 @@ else: sys.exit(f"{want} is not on the screen")
 tap() { adb shell "CLASSPATH=$apk app_process / io.github.padlink.TouchInjector $*"; }
 # The welcome screen comes first, once. Its last button is further down on small screens.
 node "Welcome to PadLink" >/dev/null && echo "ok   welcome screen opens by itself"
+copies=$(adb shell dumpsys activity activities | grep -E "Hist +#[0-9]+: ActivityRecord.*WelcomeActivity" | sort -u | wc -l)
+[ "$copies" = 1 ] || { echo "FAIL: $copies welcome screens on top of each other"; exit 1; }
 adb exec-out screencap -p > welcome1.png
 adb shell input swipe 500 1900 500 300 300; sleep 1
 adb exec-out screencap -p > welcome2.png

@@ -58,7 +58,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env: { ANDROID_AVD_HOME: /home/runner/avd }   # the two tools below disagree on the usual place
-    strategy: { matrix: { api: [30, 36] } }
+    strategy: { fail-fast: false, matrix: { api: [30, 36] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
