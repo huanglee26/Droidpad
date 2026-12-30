@@ -48,13 +48,15 @@ public class MainActivity extends Activity {
             "Big D-pad and eight arcade buttons you can press in pairs. No sticks.",
             "Extra-large D-pad and buttons for 2D and classic games. No sticks.",
             "Like a phone game: the left half moves and the right half aims, wherever your thumbs land. Slide off the big fire button to aim while shooting.",
-            "For AR glasses, or eyes on another screen. Index fingers rest on the four large top buttons and thumbs land anywhere. Press below a stick to click it, or double-tap and hold the stick. Slide on to steer. Hold Home, the keyboard or the slider button for half a second."};
+            "For AR glasses, or eyes on another screen. Index fingers rest on the four large top buttons and thumbs land anywhere. Press below a stick to click it, or double-tap and hold the stick. Slide on to steer. Hold Home, the keyboard or the slider button for half a second.",
+            "For music games. Each lane is a full-height column, so tap anywhere in it, or slide across. The small buttons on top are for the game's menus. Hold the slider button for half a second."};
 
     private SharedPreferences prefs;
     private final TextView[] layouts = new TextView[3], links = new TextView[3], acts = new TextView[2], ways = new TextView[2], games = new TextView[PadLayout.GAMES],
             gyros = new TextView[3], speeds = new TextView[3];
     private boolean asKeys, taps;
-    private LinearLayout tapsBox;
+    private LinearLayout tapsBox, laneBox;
+    private final TextView[] laneViews = new TextView[3];
     private TextView tapsHelp;
     private LinearLayout keysBox;
     private TextView keysHelp, editKeys;
@@ -112,11 +114,16 @@ public class MainActivity extends Activity {
         page.addView(heading("Game type"));
         page.addView(choices(games, 0, new String[]{"Standard", "Shooter", "Racing"}, i -> { game = i; refresh(); }));
         page.addView(choices(games, 3, new String[]{"Fighting", "Retro", "Mobile"}, i -> { game = i; refresh(); }), below(8));
-        page.addView(choices(games, 6, new String[]{"No-look, for AR glasses"}, i -> { game = i; refresh(); }), below(8));
+        page.addView(choices(games, 6, new String[]{"No-look (AR glasses)", "Rhythm"}, i -> { game = i; refresh(); }), below(8));
         gameHelp = label("", 14, SOFT, false);
         page.addView(gameHelp, below(10));
         tilt = option("Tilt the phone to steer", "tilt", false);
         page.addView(tilt);
+        laneBox = choices(laneViews, 0, new String[]{"2 lanes", "4 lanes", "6 lanes"}, i -> {
+            prefs.edit().putInt("lanes", 2 + 2 * i).apply();
+            refresh();
+        });
+        page.addView(laneBox, below(10));
         swipe = option("Swipe to aim, instead of a stick on the right", "swipe", false);
         page.addView(swipe);
         TextView move = button("Move and resize controls", CARD, INK);
@@ -235,12 +242,15 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
+        prefs.edit().putInt("game", game).apply();   // the keys shown below depend on it
         for (int i = 0; i < layouts.length; i++) mark(layouts[i], i == layout);
         for (int i = 0; i < links.length; i++) mark(links[i], i == link);
         for (int i = 0; i < games.length; i++) mark(games[i], i == game);
         gameHelp.setText(GAME_HELP[game]);
         tilt.setVisibility(game == PadLayout.RACING ? View.VISIBLE : View.GONE);
-        swipe.setVisibility(game >= PadLayout.MOBILE ? View.VISIBLE : View.GONE);
+        laneBox.setVisibility(game == PadLayout.RHYTHM ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < 3; i++) mark(laneViews[i], prefs.getInt("lanes", 4) == 2 + 2 * i);
+        swipe.setVisibility(game == PadLayout.MOBILE || game == PadLayout.NO_LOOK ? View.VISIBLE : View.GONE);
         keysBox.setVisibility(link == 2 ? View.GONE : View.VISIBLE);
         for (int i = 0; i < acts.length; i++) mark(acts[i], asKeys == (i == 1));
         editKeys.setVisibility(asKeys ? View.VISIBLE : View.GONE);
@@ -285,7 +295,7 @@ public class MainActivity extends Activity {
         if (picked != link) { link = picked; refresh(); }
         int played = prefs.getInt("game", 0);
         boolean keysNow = prefs.getBoolean("asKeys", false);
-        if (played != game || keysNow != asKeys || asKeys) { game = played; asKeys = keysNow; refresh(); }
+        if (played != game || game == PadLayout.RHYTHM || keysNow != asKeys || asKeys) { game = played; asKeys = keysNow; refresh(); }
         showPcs();
         showControllers();
         showRunning(link == 2 && GameService.running);

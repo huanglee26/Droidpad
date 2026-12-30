@@ -34,6 +34,8 @@ final class KeyBinds {
 
     private static final float STICK_ON = 0.38f;   // on both axes at once this gives clean diagonals
 
+    private static final String RHYTHM = "Rhythm";
+
     String name;
     int left = WASD, right = MOUSE, speed = 1;   // speed: 0 to 2
     final int[] codes = new int[BUTTONS];
@@ -69,6 +71,17 @@ final class KeyBinds {
                 .put(PadState.SELECT, 0x29).put(PadState.START, 0x28)
                 .put(PadState.UP, 0x52).put(PadState.RIGHT, 0x4F).put(PadState.DOWN, 0x51).put(PadState.LEFT, 0x50);
         b.left = ARROWS; b.right = OFF;
+        return b;
+    }
+
+    /** The usual four-lane keys D F J K, with S and L outside them for six. */
+    static KeyBinds rhythm() {
+        KeyBinds b = new KeyBinds(RHYTHM)
+                .put(PadState.L1, 0x16).put(PadState.LEFT, 0x07).put(PadState.UP, 0x09)
+                .put(PadState.NORTH, 0x0D).put(PadState.EAST, 0x0E).put(PadState.R1, 0x0F)
+                .put(PadState.DOWN, 0x51).put(PadState.RIGHT, 0x4F).put(PadState.SOUTH, 0x28).put(PadState.WEST, 0x2C)
+                .put(PadState.SELECT, 0x29).put(PadState.START, 0x2B);
+        b.left = b.right = OFF;
         return b;
     }
 
@@ -156,10 +169,28 @@ final class KeyBinds {
 
     private static int limit(String number, int most) { return Math.max(0, Math.min(most, Integer.parseInt(number))); }
 
-    static List<KeyBinds> load(SharedPreferences prefs) { return parse(prefs.getString("binds", "")); }
+    static List<KeyBinds> load(SharedPreferences prefs) {
+        List<KeyBinds> all = parse(prefs.getString("binds", ""));
+        // Came later than the others, so add it once for everyone. After that the user may delete it.
+        if (!prefs.getBoolean("bindsRhythm", false)) all.add(rhythm());
+        return all;
+    }
+
+    /** The Rhythm game type remembers its own choice, so switching to it brings the right keys. */
+    private static String nowKey(boolean rhythm) { return rhythm ? "bindsNowRhythm" : "bindsNow"; }
+    private static boolean rhythmNow(SharedPreferences prefs) { return prefs.getInt("game", 0) == PadLayout.RHYTHM; }
 
     static int chosen(SharedPreferences prefs, List<KeyBinds> all) {
-        return Math.max(0, Math.min(all.size() - 1, prefs.getInt("bindsNow", 0)));
+        int usual = 0;
+        if (rhythmNow(prefs)) for (int i = 0; i < all.size(); i++) if (all.get(i).name.equals(RHYTHM)) usual = i;
+        return Math.max(0, Math.min(all.size() - 1, prefs.getInt(nowKey(rhythmNow(prefs)), usual)));
+    }
+
+    /** Set number gone was deleted: the choice of the other game types must still point at the same set. */
+    static void deleted(SharedPreferences prefs, int gone) {
+        String other = nowKey(!rhythmNow(prefs));
+        int was = prefs.getInt(other, -1);
+        if (was >= gone && was > 0) prefs.edit().putInt(other, was - 1).apply();
     }
 
     static KeyBinds current(SharedPreferences prefs) {
@@ -170,6 +201,6 @@ final class KeyBinds {
     static void store(SharedPreferences prefs, List<KeyBinds> all, int now) {
         StringBuilder s = new StringBuilder();
         for (KeyBinds b : all) s.append(b.format()).append('\n');
-        prefs.edit().putString("binds", s.toString()).putInt("bindsNow", now).apply();
+        prefs.edit().putString("binds", s.toString()).putBoolean("bindsRhythm", true).putInt(nowKey(rhythmNow(prefs)), now).apply();
     }
 }

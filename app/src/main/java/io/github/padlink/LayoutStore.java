@@ -20,5 +20,9 @@ class LayoutStore {
     boolean swipe() { return prefs.getBoolean("swipe", false); }
     void swipe(boolean on) { prefs.edit().putBoolean("swipe", on).apply(); }
 
+    /** Lanes of the Rhythm layout: 2, 4 or 6. */
+    int lanes() { int n = prefs.getInt("lanes", 4); return n == 2 || n == 6 ? n : 4; }
+    void lanes(int n) { prefs.edit().putInt("lanes", n).apply(); }
+
     void picked(int game) { prefs.edit().putInt("game", game).apply(); }
 }

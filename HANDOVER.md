@@ -33,6 +33,7 @@ matter more than source code.
 | Another network | Wi-Fi mode through Tailscale. Address checks are tested; never tried over a real Tailscale link |
 | Bluetooth | Pairs and connects to an ROG Ally X (Windows 11). Mouse and keyboard work; the plain gamepad isn't seen by Steam |
 | Auto-update | Never run on a phone |
+| Rhythm layout | Passes simulated checks; timing never measured with a real game |
 | Screen taps | The finger sequence passes a strict simulated check; injection is tested on every push on real Android 11 and 16 (emulator). The in-game editor never ran on a phone. The owner asked for it for phone games, with an Infinix GT NX controller in mind |
 | This phone mode (Shizuku) | Compiles; app side and mapping pass simulated checks. The native uinput code has never run on a phone |
 | Gyro aiming | Maths checked; directions and speed never felt on a phone |
@@ -109,6 +110,8 @@ App code is in `app/src/main/java/io/github/padlink`. Plain Java. Shizuku is the
   phone's edges; anything that interrupts play needs a long press. `PadView` learns each thumb's drift until the layout reloads.
 - Screen taps: a real finger on the screen cancels the injected ones until they are placed again. That is Android's rule. Never
   leave a finger down when stopping (`PhoneHelper.quit`). Don't hide the injection from games or work around their checks.
+- Rhythm: input goes out before vibration and drawing. A second finger on a held lane makes a 16 ms gap, which polled games need to
+  see a new press. Lane order is `PadLayout.LANES`; each lane keeps its button, and so its key, at every number of lanes.
 - `PadState` button bits are also written out in `jni/padlink.c`.
 - `PhoneHelper` and `PhoneLink` talk with hand-written binder messages. Keep the order of fields the same in both.
 - The PC test must run on Windows 11. Windows Server can't create Xbox controllers, and repeated failures hang it.

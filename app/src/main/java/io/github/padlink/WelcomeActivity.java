@@ -40,7 +40,7 @@ public class WelcomeActivity extends Activity {
                 + "support. Needs the free Shizuku app; a guide helps you set it up.");
 
         page.addView(label("Good to know", 18, INK, true), below(28));
-        point("Xbox, PlayStation and Switch layouts, with seven game types. No-look is made for AR glasses.");
+        point("Xbox, PlayStation and Switch layouts, with eight game types. No-look is made for AR glasses.");
         point("You can move and resize every button.");
         point("The slider button at the top of the controller changes these while you play.");
         point("Turn the phone to aim, if it has a gyroscope.");

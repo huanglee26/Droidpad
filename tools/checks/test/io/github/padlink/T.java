@@ -125,7 +125,7 @@ public class T {
       if(p.round&&q.round) hit=Math.hypot(p.x-q.x,p.y-q.y)<p.hw+q.hw+L.unit;
       else { hit=Math.abs(p.x-q.x)<p.hw+q.hw+L.unit&&Math.abs(p.y-q.y)<p.hh+q.hh+L.unit; }
       if(p.kind!=9||q.kind!=9||Math.abs(p.x-q.x)<p.hw+q.hw&&Math.abs(p.y-q.y)<p.hh+q.hh) ok(!hit,w+" overlap "+p.kind+p.label+" / "+q.kind+q.label);} }
-   if(st>=3||gm==PadLayout.NO_LOOK) continue; // NoLook checks that one
+   if(st>=3||gm==PadLayout.NO_LOOK||gm==PadLayout.RHYTHM) continue; // these have their own checks
    // every button reachable by touch
    PadState[] got={new PadState()}; PadView v=new PadView(null,st,gm,false,false,mo,true,x->got[0].set(x)); v.onSizeChanged(s[0],s[1],0,0);
    if(mo) mouse(L,v,got[0],st,w); if(mo) keys(L,v,got[0],s,n[st],w); for(var p:L.items){ if(p.kind==PadLayout.TOUCHPAD||p.kind==PadLayout.TOGGLE||p.area()) continue; v.onTouchEvent(ev(0,0,p.x,p.y)); if(p.mask!=0) ok(got[0].buttons==p.mask,w+" press "+p.label+" "+got[0].buttons);
@@ -145,7 +145,7 @@ public class T {
        v.onTouchEvent(ev(0,0,k.x+k.hw*.6f,k.y-k.hw*.6f));v.onTouchEvent(ev(5,1,k.x+k.hw*.6f,k.y-k.hw*.6f,f.x,f.y));}
      v.onDraw(new android.graphics.Canvas(g)); javax.imageio.ImageIO.write(im,"png",new java.io.File(System.getProperty("shots")+"/"+n[st]+"_"+gm+"_"+s[0]+".png")); }
   }
-  Edits.run(sizes); Keys.run(); Mobile.run(sizes); NoLook.run(sizes); Taps.run(); Guide.run(); bt(); pads(); phone(); gyro(); away();
+  Edits.run(sizes); Keys.run(); Mobile.run(sizes); NoLook.run(sizes); Taps.run(); Rhythm.run(sizes); Guide.run(); bt(); pads(); phone(); gyro(); away();
   ok(Tilt.steer(0,9.8f,0)==0,"level");ok(Tilt.steer(-9.8f*.7071f,9.8f*.7071f,0)==1,"tilt right");float ha=Tilt.steer(9.8f*.342f,9.8f*.94f,0);ok(ha<-.4&&ha>-.55,"tilt left "+ha);
   {PadState[] g={new PadState()};PadView v=new PadView(null,0,2,false,false,true,true,x->g[0].set(x));v.onSizeChanged(2400,1080,0,0);v.setTilt(.5f);ok(g[0].lx==16384,"tilt lx");PadLayout L=new PadLayout(0,2,2400,1080,true);var k=L.items.stream().filter(z->z.kind==2).findFirst().get();v.onTouchEvent(ev(0,0,k.x-k.hw,k.y));ok(g[0].lx<-32000,"stick beats tilt");v.onTouchEvent(ev(1,0,0,0));v.releaseAll();v.setTilt(0);ok(g[0].lx==0,"tilt off");
    var gs=L.items.stream().filter(z->z.kind==12).findFirst().get();v.setTilt(.4f);v.onTouchEvent(ev(0,0,gs.x,gs.y+gs.hh*.2f));v.setStatus(Link.Status.CONNECTED,"Wi-Fi  4 ms");shot(v,new int[]{2400,1080},"race");}

@@ -16,6 +16,9 @@ final class Edits {
         @Override LayoutEdits load(int s, int g) { return LayoutEdits.parse(saved.getOrDefault(LayoutEdits.prefKey(s, g), "")); }
         @Override void save(int s, int g, LayoutEdits e) { saves++; saved.put(LayoutEdits.prefKey(s, g), e.format()); }
         boolean swipe;
+        int lanes = 4;
+        @Override int lanes() { return lanes; }
+        @Override void lanes(int n) { lanes = n; }
         @Override boolean swipe() { return swipe; }
         @Override void swipe(boolean on) { swipe = on; }
         @Override void picked(int g) { game = g; }

@@ -60,6 +60,11 @@ the zone slowly shifts to where your thumb really lands. Sticks start wherever a
 bottom edge below each stick clicks it (L3 and R3), and the same thumb can slide on to steer, for sprinting.
 Double-tapping and holding a stick clicks it too. Home, the keyboard and the slider button need half a second, so a stray touch does nothing.
 
+**Rhythm** is for music games. Two, four or six lanes fill the screen; tap anywhere in one, or slide across them. Small
+buttons above them work the game's menus. Two fingers can take turns on the same lane. With *Keyboard keys* the lanes are
+D F J K, with S and L outside them for six. Hold the slider button for half a second to change the number of lanes.
+Use 5 GHz Wi-Fi or Bluetooth close by, and set the game's own timing offset once.
+
 The slider button at the top of the controller switches game type while you play, without disconnecting.
 
 ## Move and resize controls

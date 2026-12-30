@@ -72,7 +72,7 @@ public class KeyBindActivity extends Activity {
         addTo(edit, button("Rename", false, () -> askName("Rename", b.name, n -> { b.name = n; changed(); })));
         if (all.size() > 1) addTo(edit, button("Delete", false, () -> new AlertDialog.Builder(this)
                 .setTitle("Delete " + b.name + "?")
-                .setPositiveButton("Delete", (d, i) -> { all.remove(now); now = Math.max(0, now - 1); changed(); })
+                .setPositiveButton("Delete", (d, i) -> { all.remove(now); KeyBinds.deleted(prefs, now); now = Math.max(0, now - 1); changed(); })
                 .setNegativeButton("Cancel", null).show()));
         page.addView(edit, below(12));
 

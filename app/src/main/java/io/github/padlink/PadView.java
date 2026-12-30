@@ -67,6 +67,10 @@ final class PadView extends View {
     // Floating sticks of the Mobile layout: where each finger's stick is centred now
     private final float[] baseX = new float[MAX], baseY = new float[MAX];
     private boolean swipe;
+    // Rhythm: a lane that is let go for a moment, because another finger tapped it while the first was still down
+    private static final int GAP = 16;   // ms, one frame, or games miss it
+    private int lanes = 4, gaps;
+    private final Runnable[] endGap = new Runnable[PadLayout.LANES.length];
     // Swiping to aim: finger speed becomes a push of the right stick
     private static final int LOOK_TICK = 16;
     private float swipeX, swipeY, speedX, speedY, lookX, lookY;
@@ -91,7 +95,14 @@ final class PadView extends View {
         this.style = style; this.analogTriggers = analogTriggers;
         this.mouse = mouse; this.gestures = gestures; this.game = game;
         this.haptics = haptics; this.listener = listener;
+        for (int i = 0; i < endGap.length; i++) {
+            int lane = PadLayout.LANES[i];
+            endGap[i] = () -> { gaps &= ~lane; recompute(); };
+        }
     }
+
+    /** Where moved controls are kept. Each number of lanes has its own places. */
+    private int slot() { return game == PadLayout.RHYTHM ? 100 + lanes : game; }
 
     void setStatus(Link.Status s, String text) {
         status = text;
@@ -118,13 +129,13 @@ final class PadView extends View {
         int w = viewWidth, h = viewHeight;
         if (w == 0) return;
         saveEdits();
-        if (store != null) { edits = store.load(style, game); swipe = store.swipe(); }
-        padLayout = new PadLayout(style, game, w, h, mouse);
+        if (store != null) { lanes = store.lanes(); swipe = store.swipe(); edits = store.load(style, slot()); }
+        padLayout = new PadLayout(style, game, w, h, mouse, lanes);
         if (onHide != null) padLayout.addHideButton();
         keyLayout = new PadLayout(PadLayout.KEYBOARD, 0, w, h, mouse);
         touchLayout = new PadLayout(PadLayout.TOUCH, 0, w, h, mouse);
         padLayout.apply(edits);
-        menuLayout = new PadLayout(PadLayout.MENU, game, w, h, mouse);
+        menuLayout = new PadLayout(PadLayout.MENU, game, w, h, mouse, lanes);
         layout = layoutFor(view);
         releaseAll();
         invalidate();
@@ -174,6 +185,12 @@ final class PadView extends View {
             swipe = !swipe;
             if (store != null) store.swipe(swipe);
             view = PadLayout.TO_PAD;
+        }
+        if (view == PadLayout.TO_LANES) {   // stays on the menu, to tap through them
+            lanes = lanes == 6 ? 2 : lanes + 2;
+            if (store != null) store.lanes(lanes);
+            reload();
+            return;
         }
         this.view = view;
         layout = layoutFor(view);
@@ -249,7 +266,8 @@ final class PadView extends View {
                         invalidate();
                     }
                     if (isZone(held[id])) zoneDown(id);
-                    if (game == PadLayout.NO_LOOK && view == PadLayout.TO_PAD && held[id] != null
+                    if (isLane(held[id])) laneDown(id);
+                    if ((game == PadLayout.NO_LOOK || game == PadLayout.RHYTHM) && view == PadLayout.TO_PAD && held[id] != null
                             && (held[id].kind == PadLayout.TOGGLE || held[id].mask == PadState.HOME)) {
                         // Easy to touch by accident without looking, so these need a longer press.
                         removeCallbacks(holding);
@@ -269,6 +287,7 @@ final class PadView extends View {
                     int p = e.getPointerId(i);
                     if (p < MAX && isPad(p)) { moveX += e.getX(i) - px[p]; moveY += e.getY(i) - py[p]; }
                     if (p < MAX) floating(p, e.getX(i), e.getY(i));
+                    if (p < MAX && isLane(held[p])) held[p] = laneAt(p);
                 }
                 if (fingers > 0) padMove(moveX / fingers / layout.unit, moveY / fingers / layout.unit,
                         (spread() - before) / layout.unit);
@@ -294,6 +313,44 @@ final class PadView extends View {
         }
         recompute();
         return true;
+    }
+
+    // ---- lanes ----
+
+    private static boolean isLane(PadLayout.Item i) { return i != null && i.kind == PadLayout.LANE; }
+
+    /** Two fingers taking turns on one lane overlap a little. Without a gap the game would see one long press. */
+    private void laneDown(int id) {
+        for (int i = 0; i < MAX; i++) if (i != id && held[i] == held[id]) {
+            int mask = held[id].mask;
+            if ((gaps & mask) != 0) return;
+            gaps |= mask;
+            for (int k = 0; k < endGap.length; k++) if (PadLayout.LANES[k] == mask) postDelayed(endGap[k], GAP);
+            return;
+        }
+    }
+
+    /** The lane a sliding finger is over. Its own lane reaches a little further, so a border doesn't flicker. */
+    private PadLayout.Item laneAt(int id) {
+        PadLayout.Item best = held[id];
+        float near = Math.abs(px[id] - best.x) / best.hw * 0.9f;
+        if (near < 1) return best;
+        for (PadLayout.Item i : layout.items) if (isLane(i)) {
+            float far = Math.abs(px[id] - i.x) / i.hw;
+            if (far < near) { near = far; best = i; }
+        }
+        return best;
+    }
+
+    private void drawLane(Canvas c, PadLayout.Item i) {
+        boolean on = (state.buttons & i.mask) != 0;
+        fill(on ? PRESSED : FILL); shape(c, i);
+        line(on ? PRESSED : EDGE, 0.7f); shape(c, i);
+        String says = binds == null ? i.label : KeyBinds.nameOf(binds.get(i.mask));
+        boolean inner = i.mask == PadState.UP || i.mask == PadState.NORTH;
+        text(says, 12 * layout.unit * i.scale, on ? PRESSED_INK : inner ? BLUE : INK);
+        fit(says, i.hw * 1.6f);
+        drawCentred(c, says, i.x, i.y);
     }
 
     // ---- floating sticks ----
@@ -544,7 +601,7 @@ final class PadView extends View {
     }
 
     private void saveEdits() {
-        if (changed && store != null) store.save(style, game, edits);
+        if (changed && store != null) store.save(style, slot(), edits);
         changed = false;
     }
 
@@ -692,6 +749,8 @@ final class PadView extends View {
         gesture = UNDECIDED;
         dragging = padPressed = false; tappedAt = -1000;
         stopLooking();
+        for (Runnable r : endGap) removeCallbacks(r);
+        gaps = 0;
         removeCallbacks(holding);
         holdFinger = -1; heldLong = false; clicking = 0;
         tappedAreaAt[0] = tappedAreaAt[1] = -1000;
@@ -713,6 +772,7 @@ final class PadView extends View {
         for (PadLayout.Item i : layout.items) {
             if (i.area() || !i.hit(x, y, (area == null ? 3 : 1.5f) * layout.unit)) continue;
             float gap = (float) Math.hypot(x - i.x, y - i.y) - Math.min(i.hw, i.hh);
+            if (isLane(i)) gap -= 1000;   // a near miss while playing must never pause the game
             if (gap < bestGap) { bestGap = gap; best = i; }
         }
         return best == null ? area : best;
@@ -743,6 +803,7 @@ final class PadView extends View {
             int x = Math.round(to[0] * 32767), y = Math.round(to[1] * 32767);
             if (aim) { state.rx = x; state.ry = y; } else { state.lx = x; state.ly = y; }
         }
+        state.buttons &= ~gaps;
         if (lookX != 0 || lookY != 0) { state.rx = Math.round(lookX * 32767); state.ry = Math.round(lookY * 32767); }
         if ((aimX != 0 || aimY != 0) && (!aimOnly || state.lt > 60)) {
             float x = state.rx / 32767f + aimX, y = state.ry / 32767f + aimY, far = Math.max(1, (float) Math.hypot(x, y));
@@ -751,10 +812,10 @@ final class PadView extends View {
         if (fingers != shownFingers) { shownFingers = fingers; invalidate(); }
         if (state.same(before)) return;
         boolean redraw = !state.sameController(before) || !state.sameKeys(before) || state.mouse != before.mouse;
-        if (haptics && (state.buttons & ~before.buttons & ~outside.buttons) != 0)
-            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        boolean buzz = haptics && (state.buttons & ~before.buttons & ~outside.buttons) != 0;
         before.set(state);
-        listener.onPad(state);
+        listener.onPad(state);   // first, because every millisecond counts
+        if (buzz) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         if (redraw) invalidate();
     }
 
@@ -838,6 +899,7 @@ final class PadView extends View {
             if (i.kind == PadLayout.NOTE) drawLabel(c, i, i.label, INK);
             else if (i.kind == PadLayout.DPAD) drawDpad(c, i);
             else if (isZone(i)) drawZone(c, i);
+            else if (isLane(i)) drawLane(c, i);
             else if (i.kind == PadLayout.STICK_L) drawStick(c, i, state.lx, state.ly);
             else if (i.kind == PadLayout.STICK_R) drawStick(c, i, state.rx, state.ry);
             else if (i.kind == PadLayout.KEY) drawKey(c, i);

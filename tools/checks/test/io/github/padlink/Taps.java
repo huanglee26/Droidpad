@@ -33,7 +33,7 @@ final class Taps {
         }
     }
 
-    private static final class Prefs implements android.content.SharedPreferences {
+    static final class Prefs implements android.content.SharedPreferences {
         final Map<String, Object> all = new HashMap<>();
         public int getInt(String k, int d) { return (Integer) all.getOrDefault(k, d); }
         public boolean getBoolean(String k, boolean d) { return (Boolean) all.getOrDefault(k, d); }

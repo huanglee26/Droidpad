@@ -6,11 +6,12 @@ import java.util.List;
 /** Where everything sits on screen for each controller style. Plain maths, no Android classes. */
 final class PadLayout {
     static final int XBOX = 0, PLAYSTATION = 1, SWITCH = 2, KEYBOARD = 3, TOUCH = 4, MENU = 5;
-    static final int STANDARD = 0, SHOOTER = 1, RACING = 2, FIGHTING = 3, RETRO = 4, MOBILE = 5, NO_LOOK = 6, GAMES = 7;
-    static final int TO_PAD = 0, TO_KEYBOARD = 1, TO_TOUCH = 2, TO_HIDE = 3, TO_MENU = 4, TO_EDIT = 5, TO_KEYS = 6, TO_SWIPE = 7;
+    static final int STANDARD = 0, SHOOTER = 1, RACING = 2, FIGHTING = 3, RETRO = 4, MOBILE = 5, NO_LOOK = 6, RHYTHM = 7, GAMES = 8;
+    static final int TO_PAD = 0, TO_KEYBOARD = 1, TO_TOUCH = 2, TO_HIDE = 3, TO_MENU = 4, TO_EDIT = 5, TO_KEYS = 6, TO_SWIPE = 7, TO_LANES = 8;
     static final int BUTTON = 0, FACE = 1, STICK_L = 2, STICK_R = 3, DPAD = 4, TRIGGER_L = 5, TRIGGER_R = 6, TOUCHPAD = 7,
             TOGGLE = 8, KEY = 9, CLICK = 10, PEDAL_L = 11, PEDAL_R = 12, GAME = 13, TOOL = 14, NOTE = 15,
             ZONE_FACE = 18, ZONE_DPAD = 19,   // four large wedges without gaps, to use without looking
+            LANE = 20,   // a full-height column of the Rhythm layout; fingers slide from one to the next
             AREA_L = 16, AREA_R = 17;   // floating sticks: they start wherever the thumb lands
     /** How far a thumb moves from there for full power, in layout units. */
     static final float FLOAT_REACH = 13;
@@ -59,14 +60,18 @@ final class PadLayout {
     /** The editing buttons, in the strip at the top that controls stay out of. */
     final List<Item> tools = new ArrayList<>();
     private final List<Item> usual = new ArrayList<>();
-    private final int game;
+    private final int game, lanes;
     private final float width, height;
     final int style;
     final float unit, statusX, statusY, statusMaxWidth;
     private final float w, dy, c;
     private final boolean ps, sw, mouse;
 
-    PadLayout(int style, int game, float width, float height, boolean mouse) {
+    PadLayout(int style, int game, float width, float height, boolean mouse) { this(style, game, width, height, mouse, 4); }
+
+    /** lanes only matters to the Rhythm layout: 2, 4 or 6. */
+    PadLayout(int style, int game, float width, float height, boolean mouse, int lanes) {
+        this.lanes = lanes;
         this.style = style; this.game = game; this.width = width; this.height = height;
         unit = Math.min(height / 100f, width / 178f);
         w = width / unit;
@@ -91,6 +96,7 @@ final class PadLayout {
             case RETRO: retro(); break;
             case MOBILE: mobile(); break;
             case NO_LOOK: noLook(); break;
+            case RHYTHM: rhythm(); break;
             default: standard();
         }
         circle(TOGGLE, TO_MENU, c + strip() - 5.5f, 9, 5.5f, "gear");
@@ -111,7 +117,7 @@ final class PadLayout {
 
     String id(Item i) {
         if (i.kind == TOGGLE && i.mask != TO_KEYBOARD || i.area()) return "";   // always reachable, so never moved
-        return i.kind == FACE && game != FIGHTING && game != MOBILE ? "face" : i.kind + "." + i.mask;
+        return i.kind == FACE && game != FIGHTING && game != MOBILE && game != RHYTHM ? "face" : i.kind + "." + i.mask;
     }
 
     private static Block find(List<Item> in, String id, PadLayout l) {
@@ -139,7 +145,7 @@ final class PadLayout {
 
     /** Centre and size of a moved control. */
     private float[] place(Block b, int[] edit) {
-        float s = Math.min(edit[2] / 100f, 40 * unit / Math.max(b.hw(), b.hh())), hw = b.hw() * s, hh = b.hh() * s;
+        float s = Math.min(edit[2] / 100f, Math.max(1, 40 * unit / Math.max(b.hw(), b.hh()))), hw = b.hw() * s, hh = b.hh() * s;
         float x = Math.max(hw, Math.min(width - hw, b.x() + edit[0] * unit / 10));
         float y = Math.max(hh, Math.min(height - hh, b.y() + edit[1] * unit / 10));
         float top = (dy + 1) * unit, bottom = (dy + 17) * unit;
@@ -291,6 +297,27 @@ final class PadLayout {
         areas();
     }
 
+    /** The outer pair comes in with six lanes and the next with four, so each button keeps its key. */
+    static final int[] LANES = {PadState.L1, PadState.LEFT, PadState.UP, PadState.NORTH, PadState.EAST, PadState.R1};
+
+    /** For music games: lanes over the whole screen, and small buttons above them for the game's menus. */
+    private void rhythm() {
+        rect(BUTTON, PadState.SELECT, 10.5f, 9.5f, 9.5f, 7.5f, sw ? "minus" : ps ? "share" : "view");
+        rect(BUTTON, PadState.DOWN, 31, 9.5f, 9.5f, 7.5f, "\u2193");
+        rect(BUTTON, PadState.RIGHT, 51.5f, 9.5f, 9.5f, 7.5f, "\u2192");
+        String[] f = faceLabels();
+        rect(FACE, PadState.WEST, w - 51.5f, 9.5f, 9.5f, 7.5f, f[2]);
+        rect(FACE, PadState.SOUTH, w - 31, 9.5f, 9.5f, 7.5f, f[0]);
+        rect(BUTTON, PadState.START, w - 10.5f, 9.5f, 9.5f, 7.5f, sw ? "plus" : "menu");
+        String[] names = {top(2), "\u2190", "\u2191", f[3], f[1], top(3)};
+        float gap = 1.2f, wide = (w - 1) / lanes, top = 19.5f + dy, tall = height / unit - 1 - top;
+        for (int i = 0; i < lanes; i++) {
+            int which = i + (6 - lanes) / 2;
+            items.add(new Item(LANE, LANES[which], (0.5f + wide * (i + 0.5f)) * unit, (top + tall / 2) * unit,
+                    (wide - gap) / 2 * unit, tall / 2 * unit, false, names[which]));
+        }
+    }
+
     static final int[] FACES = {PadState.NORTH, PadState.EAST, PadState.SOUTH, PadState.WEST};   // clockwise from the top
     static final int[] ARROWS = {PadState.UP, PadState.RIGHT, PadState.DOWN, PadState.LEFT};
 
@@ -409,21 +436,22 @@ final class PadLayout {
 
     /** Game types, and the way into moving controls. */
     private void menu(float width, float height, int playing) {
-        String[] names = {"Standard", "Shooter", "Racing", "Fighting", "Retro", "Mobile", "No-look"};
-        float edge = 4 * unit, gap = 2 * unit, each = (width - 2 * edge + gap) / GAMES, tall = height * 0.12f;
-        items.add(new Item(NOTE, 0, width / 2, height * 0.21f, width / 2 - edge, 3 * unit, false, "Game type"));
+        String[] names = {"Standard", "Shooter", "Racing", "Fighting", "Retro", "Mobile", "No-look", "Rhythm"};
+        float edge = 4 * unit, gap = 2 * unit, each = (width - 2 * edge + gap) / 4, tall = height * 0.09f;
+        items.add(new Item(NOTE, 0, width / 2, height * 0.18f, width / 2 - edge, 3 * unit, false, "Game type"));
         for (int i = 0; i < GAMES; i++)
-            items.add(new Item(GAME, i, edge + each * (i + 0.5f) - gap / 2, height * 0.41f, (each - gap) / 2, tall, false, names[i]));
+            items.add(new Item(GAME, i, edge + each * (i % 4 + 0.5f) - gap / 2, height * (i < 4 ? 0.32f : 0.53f), (each - gap) / 2, tall, false, names[i]));
         List<Integer> goes = new ArrayList<>();
         List<String> says = new ArrayList<>();
         goes.add(TO_EDIT); says.add("Move and resize");
-        if (playing >= MOBILE) { goes.add(TO_SWIPE); says.add("Swipe to aim"); }
+        if (playing == RHYTHM) { goes.add(TO_LANES); says.add("Lanes: " + lanes); }
+        if (playing == MOBILE || playing == NO_LOOK) { goes.add(TO_SWIPE); says.add("Swipe to aim"); }
         if (mouse) { goes.add(TO_KEYS); says.add("Keyboard keys"); }   // no keyboard without a PC
         goes.add(TO_PAD); says.add("Back to playing");
         float wide = (width - 2 * edge + gap) / goes.size();
         for (int i = 0; i < goes.size(); i++)
-            items.add(new Item(TOGGLE, goes.get(i), edge + wide * (i + 0.5f) - gap / 2, height * 0.70f, (wide - gap) / 2, tall, false, says.get(i)));
-        items.add(new Item(NOTE, 0, width / 2, height * 0.90f, width / 2 - edge, 3 * unit, false, EDIT_HELP));
+            items.add(new Item(TOGGLE, goes.get(i), edge + wide * (i + 0.5f) - gap / 2, height * 0.77f, (wide - gap) / 2, tall, false, says.get(i)));
+        items.add(new Item(NOTE, 0, width / 2, height * 0.93f, width / 2 - edge, 3 * unit, false, EDIT_HELP));
     }
 
     private void rect(int kind, int mask, float x, float y, float hw, float hh, String label) {

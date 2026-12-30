@@ -52,7 +52,7 @@ from PIL import Image; i = Image.open('shot.png').convert('RGB'); i.resize((540,
     if at=$(node "$1" 2>/dev/null); then read -r x y on <<<"$at"; adb shell input tap "$x" "$y"; sleep 1; return; fi
     adb shell input swipe 500 1700 500 900 400; sleep 1; done; echo "FAIL: $1 not found"; exit 1; }
   adb shell input keyevent 4; sleep 2; shoot main1
-  choose "This phone"; choose "Screen taps"; shoot main2
+  choose "Rhythm"; shoot rhythm; choose "This phone"; choose "Screen taps"; shoot main2
   adb shell input swipe 500 1700 500 700 400; sleep 1; shoot main3
   adb shell am start -W -n io.github.padlink/.KeyBindActivity >/dev/null; sleep 2; shoot keys1
 fi

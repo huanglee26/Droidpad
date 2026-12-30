@@ -46,7 +46,10 @@ public class PadActivity extends Activity implements Link.Listener, InputManager
             useKeys(on);
         });
         pad.setStore(new LayoutStore(prefs));
-        pad.setOnGame(() -> motion.setGame(prefs.getInt("game", PadLayout.STANDARD)));
+        pad.setOnGame(() -> {
+            motion.setGame(prefs.getInt("game", PadLayout.STANDARD));
+            useKeys(prefs.getBoolean("asKeys", false) && prefs.getBoolean("mouse", true));   // Rhythm has its own set
+        });
         motion = new Motion(this, pad, true);
         controller = new ControllerInput(this, s -> pad.setController(s));
         inputs = (InputManager) getSystemService(INPUT_SERVICE);
